@@ -1,0 +1,150 @@
+### Get all employees
+GET http://localhost:5091/api/employees
+
+###
+
+### Create an employee
+POST http://localhost:5091/api/employees
+Content-Type: application/json
+
+{
+  "firstName": "John",
+  "lastName": "Smith",
+  "email": "john.smith@example.com",
+  "employmentStartDate": "2026-12-10",
+  "employmentEndDate": null,
+  "isHourlyPaid": false
+}
+
+### Get all employees
+GET http://localhost:5091/api/employees
+
+###
+
+### Create an employee
+
+### Create Jane Doe
+POST http://localhost:5091/api/employees
+Content-Type: application/json
+
+{
+  "firstName": "Jane",
+  "lastName": "Doe",
+  "email": "jane.doe@example.com",
+  "employmentStartDate": "2026-12-10",
+  "employmentEndDate": null,
+  "isHourlyPaid": true
+}
+
+
+### Create employee with invalid email
+POST http://localhost:5091/api/employees
+Content-Type: application/json
+
+{
+  "firstName": "Test",
+  "lastName": "User",
+  "email": "not-an-email",
+  "employmentStartDate": "2026-12-10",
+  "employmentEndDate": null,
+  "isHourlyPaid": false
+}
+
+
+### Attempt to create employee with duplicate email
+POST http://localhost:5091/api/employees
+Content-Type: application/json
+
+{
+  "firstName": "Another",
+  "lastName": "John",
+  "email": "john.smith@example.com",
+  "employmentStartDate": "2026-12-10",
+  "employmentEndDate": null,
+  "isHourlyPaid": false
+}
+
+### Create a holiday account for Jane Doe
+POST http://localhost:5091/api/holidayaccounts
+Content-Type: application/json
+
+{
+  "employeeId": "5c7725a3-1ead-49de-a454-7cc4cdd1117c",
+  "accountType": 0,
+  "balance": 25,
+  "earningPeriodStart": "2026-09-01",
+  "earningPeriodEnd": "2027-08-31",
+  "usagePeriodStart": "2026-09-01",
+  "usagePeriodEnd": "2027-12-31"
+}
+
+### Create a holiday request for Jane Doe
+POST http://localhost:5091/api/holidayrequests
+Content-Type: application/json
+
+{
+  "employeeId": "5c7725a3-1ead-49de-a454-7cc4cdd1117c",
+  "accountType": 0,
+  "startDate": "2027-01-04",
+  "endDate": "2027-01-08"
+}
+
+### Approve Jane's holiday request
+PUT http://localhost:5091/api/holidayrequests/4ce2692a-8978-4c96-a2c4-963b50f1f40f/approve
+Content-Type: application/json
+
+{
+  "reviewedByEmployeeId": "a8edd798-3590-4a4d-9acc-500cda9db1c2",
+  "decisionComment": "Approved."
+}
+
+### Create another holiday request for Jane Doe
+POST http://localhost:5091/api/holidayrequests
+Content-Type: application/json
+
+{
+  "employeeId": "5c7725a3-1ead-49de-a454-7cc4cdd1117c",
+  "accountType": 0,
+  "startDate": "2027-02-01",
+  "endDate": "2027-02-05"
+}
+
+### Approve Jane's second holiday request
+PUT http://localhost:5091/api/holidayrequests/c4c03e3a-1b61-4dd2-99e2-de4e6df3dd56/approve
+Content-Type: application/json
+
+{
+  "reviewedByEmployeeId": "a8edd798-3590-4a4d-9acc-500cda9db1c2",
+  "decisionComment": "Approved."
+}
+
+### Get Jane Doe's holiday accounts
+GET http://localhost:5091/api/holidayaccounts/employee/5c7725a3-1ead-49de-a454-7cc4cdd1117c
+
+### Test overlapping holiday request
+POST http://localhost:5091/api/holidayrequests
+Content-Type: application/json
+
+{
+  "employeeId": "5c7725a3-1ead-49de-a454-7cc4cdd1117c",
+  "accountType": 0,
+  "startDate": "2027-02-03",
+  "endDate": "2027-02-07"
+}
+
+### Create a holiday request for cancellation testing
+POST http://localhost:5091/api/holidayrequests
+Content-Type: application/json
+
+{
+  "employeeId": "5c7725a3-1ead-49de-a454-7cc4cdd1117c",
+  "accountType": 0,
+  "startDate": "2027-03-01",
+  "endDate": "2027-03-02"
+}
+
+### Cancel a holiday request
+PUT http://localhost:5091/api/holidayrequests/4f0b49da-97a0-4342-9364-7d6ab18e9749/cancel
+
+### Verify cancelled holiday request
+GET http://localhost:5091/api/holidayrequests/4f0b49da-97a0-4342-9364-7d6ab18e9749

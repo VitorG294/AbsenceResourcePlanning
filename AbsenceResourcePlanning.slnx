@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Api/Api.csproj" />
+  <Project Path="Infrastructure/Infrastructure.csproj" />
+  <Project Path="Service/Service.csproj" />
+  <Project Path="UnitTests/UnitTests.csproj" />
+</Solution>

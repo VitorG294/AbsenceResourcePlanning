@@ -25,6 +25,9 @@ jobs:
 
     env:
       ConnectionStrings__DefaultConnection: "Server=localhost,1433;Database=AbsenceResourcePlanningTests;User Id=sa;Password=GitHubActions!2026Strong;Encrypt=False;TrustServerCertificate=True;"
+      Jwt__Key: "github-actions-test-signing-key-at-least-32-characters-long"
+      Jwt__Issuer: "AbsenceResourcePlanning"
+      Jwt__Audience: "AbsenceResourcePlanningClient"
 
     steps:
       - name: Checkout repository

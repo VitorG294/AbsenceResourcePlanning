@@ -288,12 +288,9 @@ public class HolidayRequestsController : ControllerBase
                 "The reviewing employee does not exist.");
         }
 
-        HolidayAccount? account = null;
-        var workingDays = new List<(DateOnly Date, decimal Hours)>();
-
         if (newStatus == HolidayRequestStatus.Approved)
         {
-            account = _db.HolidayAccounts
+            var account = _db.HolidayAccounts
                 .FirstOrDefault(a =>
                     a.EmployeeId == request.EmployeeId &&
                     a.AccountType == request.AccountType);
@@ -326,6 +323,8 @@ public class HolidayRequestsController : ControllerBase
                 .Select(d => d.Date)
                 .ToList();
 
+            var workingDays = new List<(DateOnly Date, decimal Hours)>();
+
             for (var date = request.StartDate;
                  date <= request.EndDate;
                  date = date.AddDays(1))
@@ -344,44 +343,52 @@ public class HolidayRequestsController : ControllerBase
                     .OrderByDescending(s => s.EffectiveFrom)
                     .FirstOrDefault();
 
-                if (schedules.Count > 0)
-                {
-                    if (schedule == null || schedule.WorkingHours <= 0)
-                    {
-                        continue;
-                    }
+                decimal workingHours;
 
-                    workingDays.Add((date, schedule.WorkingHours));
-                }
-                else if (date.DayOfWeek != DayOfWeek.Saturday &&
-                         date.DayOfWeek != DayOfWeek.Sunday)
+                if (schedule != null)
                 {
-                    workingDays.Add((date, 0));
+                    workingHours = schedule.WorkingHours;
+                }
+                else if (schedules.Count == 0)
+                {
+                    workingHours = date.DayOfWeek switch
+                    {
+                        DayOfWeek.Monday => 7.5m,
+                        DayOfWeek.Tuesday => 7.5m,
+                        DayOfWeek.Wednesday => 7.5m,
+                        DayOfWeek.Thursday => 7.5m,
+                        DayOfWeek.Friday => 7m,
+                        _ => 0m
+                    };
+                }
+                else
+                {
+                    workingHours = 0m;
+                }
+
+                if (workingHours > 0)
+                {
+                    workingDays.Add((date, workingHours));
                 }
             }
 
-            var daysToDeduct = workingDays.Count;
+            var hoursToDeduct = workingDays.Sum(day => day.Hours);
 
-            if (daysToDeduct == 0)
+            if (hoursToDeduct <= 0)
             {
                 return BadRequest(
-                    "The request contains no working days.");
+                    "The request contains no working hours.");
             }
 
-            if (account.Balance < daysToDeduct)
+            if (account.Balance < hoursToDeduct)
             {
                 return BadRequest(
                     "The employee does not have enough holiday balance.");
             }
-        }
 
-        using var transaction = _db.BeginTransaction();
+            using var transaction = _db.BeginTransaction();
 
-        if (newStatus == HolidayRequestStatus.Approved && account != null)
-        {
-            var daysToDeduct = workingDays.Count;
-
-            account.Balance -= daysToDeduct;
+            account.Balance -= hoursToDeduct;
 
             await _db.UpdateAsync(account);
 
@@ -400,10 +407,21 @@ public class HolidayRequestsController : ControllerBase
             {
                 HolidayAccountId = account.HolidayAccountId,
                 TransactionType = HolidayTransactionType.HolidayTaken,
-                Amount = -daysToDeduct,
+                Amount = -hoursToDeduct,
                 TransactionDate = DateOnly.FromDateTime(DateTime.UtcNow),
                 Description = $"Holiday request {request.HolidayRequestId} approved."
             });
+
+            request.Status = newStatus;
+            request.ReviewedByEmployeeId = reviewerEmployeeId.Value;
+            request.ReviewedAt = DateTimeOffset.UtcNow;
+            request.DecisionComment = review.DecisionComment;
+
+            await _db.UpdateAsync(request);
+
+            transaction.Commit();
+
+            return NoContent();
         }
 
         request.Status = newStatus;
@@ -412,8 +430,6 @@ public class HolidayRequestsController : ControllerBase
         request.DecisionComment = review.DecisionComment;
 
         await _db.UpdateAsync(request);
-
-        transaction.Commit();
 
         return NoContent();
     }

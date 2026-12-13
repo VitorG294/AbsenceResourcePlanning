@@ -9,7 +9,146 @@ import {
 } from "./api/Api";
 import "./App.css";
 
-const api = new Api({ baseUrl: "http://localhost:5091" });
+interface LoginResponse {
+    token: string;
+    userAccountId: string;
+    employeeId: string;
+    username: string;
+    role: string;
+    expiresAt: string;
+}
+
+type AuthSession = LoginResponse;
+
+const SESSION_STORAGE_KEY = "absence-resource-planning-session";
+
+const api = new Api<string>({
+    baseUrl: "http://localhost:5091",
+    baseApiParams: {
+        secure: true
+    },
+    securityWorker: (token) =>
+        token
+            ? {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            }
+            : {}
+});
+
+function loadStoredSession(): AuthSession | null {
+    const storedSession = localStorage.getItem(SESSION_STORAGE_KEY);
+
+    if (!storedSession) {
+        api.setSecurityData(null);
+        return null;
+    }
+
+    try {
+        const savedSession = JSON.parse(storedSession) as AuthSession;
+
+        if (
+            savedSession.token &&
+            savedSession.expiresAt &&
+            new Date(savedSession.expiresAt).getTime() > Date.now()
+        ) {
+            api.setSecurityData(savedSession.token);
+            return savedSession;
+        }
+    } catch {
+        // Invalid stored session.
+    }
+
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+    api.setSecurityData(null);
+
+    return null;
+}
+
+function Login({ onLogin }: { onLogin: (session: AuthSession) => void }) {
+    const [username, setUsername] = useState("");
+    const [password, setPassword] = useState("");
+    const [error, setError] = useState("");
+    const [loading, setLoading] = useState(false);
+
+    async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        setError("");
+        setLoading(true);
+
+        try {
+            const response = await fetch(`${api.baseUrl}/api/auth/login`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ username, password })
+            });
+
+            if (!response.ok) {
+                setError("Invalid username or password.");
+                return;
+            }
+
+            const loginResponse = await response.json() as LoginResponse;
+
+            if (!loginResponse.token || !loginResponse.expiresAt) {
+                setError("The server returned an invalid login response.");
+                return;
+            }
+
+            onLogin(loginResponse);
+        } catch (error) {
+            console.error(error);
+            setError("Could not connect to the server. Check that the API is running.");
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    return (
+        <main className="content">
+            <section className="employee-form">
+                <h1>Absence Resource Planning</h1>
+                <h2>Login</h2>
+                <p>Sign in with your employee account to continue.</p>
+
+                <form onSubmit={handleSubmit}>
+                    <div className="form-grid">
+                        <label>
+                            Username
+                            <input
+                                type="text"
+                                value={username}
+                                onChange={(event) => setUsername(event.target.value)}
+                                autoComplete="username"
+                                required
+                            />
+                        </label>
+
+                        <label>
+                            Password
+                            <input
+                                type="password"
+                                value={password}
+                                onChange={(event) => setPassword(event.target.value)}
+                                autoComplete="current-password"
+                                required
+                            />
+                        </label>
+                    </div>
+
+                    <button type="submit" disabled={loading}>
+                        {loading ? "Logging in..." : "Login"}
+                    </button>
+                </form>
+
+                {error && <p className="error-message">{error}</p>}
+            </section>
+        </main>
+    );
+}
 
 function Dashboard() {
     return (
@@ -276,8 +415,8 @@ function HolidayAccounts() {
         }
     }
 
-    function getAccountTypeName(accountType?: number) {
-        switch (accountType) {
+    function getAccountTypeName(type?: number) {
+        switch (type) {
             case 0:
                 return "Weeks 1–5";
             case 1:
@@ -759,28 +898,61 @@ function HolidayRequests() {
 }
 
 function App() {
+    const [session, setSession] = useState<AuthSession | null>(
+        () => loadStoredSession()
+    );
+
+    function handleLogin(loginResponse: AuthSession) {
+        api.setSecurityData(loginResponse.token);
+        localStorage.setItem(
+            SESSION_STORAGE_KEY,
+            JSON.stringify(loginResponse)
+        );
+        setSession(loginResponse);
+    }
+
+    function handleLogout() {
+        api.setSecurityData(null);
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+        setSession(null);
+    }
+
     return (
         <BrowserRouter>
             <div className="app">
-                <header className="header">
-                    <h2>Absence Resource Planning</h2>
-                </header>
+                {!session ? (
+                    <Login onLogin={handleLogin} />
+                ) : (
+                    <>
+                        <header className="header">
+                            <h2>Absence Resource Planning</h2>
+                            <div>
+                                <span>
+                                    {session.username} ({session.role})
+                                </span>
+                                <button type="button" onClick={handleLogout}>
+                                    Logout
+                                </button>
+                            </div>
+                        </header>
 
-                <nav className="navigation">
-                    <NavLink to="/">Dashboard</NavLink>
-                    <NavLink to="/employees">Employees</NavLink>
-                    <NavLink to="/holiday-accounts">Holiday Accounts</NavLink>
-                    <NavLink to="/holiday-requests">Holiday Requests</NavLink>
-                </nav>
+                        <nav className="navigation">
+                            <NavLink to="/">Dashboard</NavLink>
+                            <NavLink to="/employees">Employees</NavLink>
+                            <NavLink to="/holiday-accounts">Holiday Accounts</NavLink>
+                            <NavLink to="/holiday-requests">Holiday Requests</NavLink>
+                        </nav>
 
-                <main className="content">
-                    <Routes>
-                        <Route path="/" element={<Dashboard />} />
-                        <Route path="/employees" element={<Employees />} />
-                        <Route path="/holiday-accounts" element={<HolidayAccounts />} />
-                        <Route path="/holiday-requests" element={<HolidayRequests />} />
-                    </Routes>
-                </main>
+                        <main className="content">
+                            <Routes>
+                                <Route path="/" element={<Dashboard />} />
+                                <Route path="/employees" element={<Employees />} />
+                                <Route path="/holiday-accounts" element={<HolidayAccounts />} />
+                                <Route path="/holiday-requests" element={<HolidayRequests />} />
+                            </Routes>
+                        </main>
+                    </>
+                )}
             </div>
         </BrowserRouter>
     );

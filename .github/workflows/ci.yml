@@ -1,0 +1,139 @@
+﻿
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: GitHubActions!2026Strong
+        ports:
+          - 1433:1433
+
+    env:
+      ConnectionStrings__DefaultConnection: "Server=localhost,1433;Database=AbsenceResourcePlanning;User Id=sa;Password=GitHubActions!2026Strong;Encrypt=False;TrustServerCertificate=True;"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Entity Framework CLI
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.15
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: Restore and test .NET projects
+        run: dotnet test
+
+      - name: Install frontend dependencies
+        working-directory: Client
+        run: bun install --frozen-lockfile
+
+      - name: Build frontend
+        working-directory: Client
+        run: bun run build
+
+      - name: Lint frontend
+        working-directory: Client
+        run: bun run lint
+
+      - name: Apply database migrations
+        run: |
+          for attempt in {1..30}; do
+            if dotnet ef database update --project Infrastructure --startup-project Api; then
+              break
+            fi
+
+            if [ "$attempt" -eq 30 ]; then
+              echo "Database migrations failed after 30 attempts."
+              exit 1
+            fi
+
+            echo "Waiting for SQL Server..."
+            sleep 5
+          done
+
+      - name: Start API
+        run: |
+          nohup dotnet run --no-build --no-launch-profile --project Api > api.log 2>&1 &
+
+          for attempt in {1..30}; do
+            if curl -fsS http://localhost:5091/database-test; then
+              echo "API is ready."
+              exit 0
+            fi
+
+            echo "Waiting for API..."
+            sleep 2
+          done
+
+          echo "API failed to start."
+          cat api.log
+          exit 1
+        env:
+          ASPNETCORE_URLS: http://localhost:5091
+
+      - name: Seed E2E test data
+        run: |
+          employee_response=$(curl -fsS -X POST http://localhost:5091/api/employees \
+            -H "Content-Type: application/json" \
+            -d '{
+              "firstName": "Jane",
+              "lastName": "Doe",
+              "email": "jane.doe@example.com",
+              "employmentStartDate": "2026-01-01",
+              "isHourlyPaid": false
+            }')
+
+          employee_id=$(echo "$employee_response" | jq -r '.employeeId')
+
+          if [ -z "$employee_id" ] || [ "$employee_id" = "null" ]; then
+            echo "Failed to create Jane Doe."
+            exit 1
+          fi
+
+          curl -fsS -X POST http://localhost:5091/api/holidayaccounts \
+            -H "Content-Type: application/json" \
+            -d "{
+              \"employeeId\": \"$employee_id\",
+              \"accountType\": 0,
+              \"balance\": 25,
+              \"earningPeriodStart\": \"2026-09-01\",
+              \"earningPeriodEnd\": \"2027-08-31\",
+              \"usagePeriodStart\": \"2026-09-01\",
+              \"usagePeriodEnd\": \"2027-12-31\"
+            }"
+
+      - name: Install Playwright browser
+        working-directory: Client
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E tests
+        working-directory: Client
+        run: node ./node_modules/@playwright/test/cli.js test --workers=1

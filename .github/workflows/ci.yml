@@ -24,7 +24,7 @@ jobs:
           - 1433:1433
 
     env:
-      ConnectionStrings__DefaultConnection: "Server=localhost,1433;Database=AbsenceResourcePlanning;User Id=sa;Password=GitHubActions!2026Strong;Encrypt=False;TrustServerCertificate=True;"
+      ConnectionStrings__DefaultConnection: "Server=localhost,1433;Database=AbsenceResourcePlanningTests;User Id=sa;Password=GitHubActions!2026Strong;Encrypt=False;TrustServerCertificate=True;"
 
     steps:
       - name: Checkout repository

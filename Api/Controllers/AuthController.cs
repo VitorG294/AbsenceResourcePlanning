@@ -43,12 +43,15 @@ public class AuthController : ControllerBase
             return NotFound();
         }
 
-        if (string.IsNullOrWhiteSpace(request.Username) ||
+        if (string.IsNullOrWhiteSpace(request.FirstName) ||
+            string.IsNullOrWhiteSpace(request.LastName) ||
+            string.IsNullOrWhiteSpace(request.Email) ||
+            string.IsNullOrWhiteSpace(request.Username) ||
             string.IsNullOrWhiteSpace(request.Password))
         {
             return BadRequest(new
             {
-                Message = "Username and password are required."
+                Message = "All employee and account fields are required."
             });
         }
 
@@ -57,6 +60,14 @@ public class AuthController : ControllerBase
             return BadRequest(new
             {
                 Message = "Password must contain at least 12 characters."
+            });
+        }
+
+        if (request.EmploymentStartDate == default)
+        {
+            return BadRequest(new
+            {
+                Message = "Employment start date is required."
             });
         }
 
@@ -68,18 +79,8 @@ public class AuthController : ControllerBase
             });
         }
 
-        var employeeExists = _db.Employees.Any(
-            employee => employee.EmployeeId == request.EmployeeId);
-
-        if (!employeeExists)
-        {
-            return BadRequest(new
-            {
-                Message = "The specified employee does not exist."
-            });
-        }
-
         var username = request.Username.Trim();
+        var email = request.Email.Trim();
 
         if (username.Length > 450)
         {
@@ -89,9 +90,31 @@ public class AuthController : ControllerBase
             });
         }
 
+        var emailAlreadyExists = _db.Employees.Any(
+            employee => employee.Email == email);
+
+        if (emailAlreadyExists)
+        {
+            return Conflict(new
+            {
+                Message = "An employee with this email already exists."
+            });
+        }
+
+        var employee = new Employee
+        {
+            EmployeeId = Guid.NewGuid(),
+            FirstName = request.FirstName.Trim(),
+            LastName = request.LastName.Trim(),
+            Email = email,
+            EmploymentStartDate = request.EmploymentStartDate,
+            EmploymentEndDate = null,
+            IsHourlyPaid = request.IsHourlyPaid
+        };
+
         var user = new UserAccount
         {
-            EmployeeId = request.EmployeeId,
+            EmployeeId = employee.EmployeeId,
             Username = username,
             Role = "Accounting"
         };
@@ -100,7 +123,20 @@ public class AuthController : ControllerBase
             user,
             request.Password);
 
-        _db.Insert(user);
+        using var transaction = _db.BeginTransaction();
+
+        try
+        {
+            _db.Insert(employee);
+            _db.Insert(user);
+
+            transaction.Commit();
+        }
+        catch
+        {
+            transaction.Rollback();
+            throw;
+        }
 
         return Ok(new
         {
@@ -109,53 +145,6 @@ public class AuthController : ControllerBase
             user.EmployeeId,
             user.Username,
             user.Role
-        });
-    }
-
-    [HttpPost("reset-accounting-password")]
-    public ActionResult ResetAccountingPassword(LoginRequest request)
-    {
-        if (!_environment.IsDevelopment())
-        {
-            return NotFound();
-        }
-
-        if (string.IsNullOrWhiteSpace(request.Password))
-        {
-            return BadRequest(new
-            {
-                Message = "Password is required."
-            });
-        }
-
-        if (request.Password.Length < 12)
-        {
-            return BadRequest(new
-            {
-                Message = "Password must contain at least 12 characters."
-            });
-        }
-
-        var user = _db.UserAccounts.FirstOrDefault(
-            u => u.Username == "accounting" && u.Role == "Accounting");
-
-        if (user is null)
-        {
-            return NotFound(new
-            {
-                Message = "Accounting account was not found."
-            });
-        }
-
-        user.PasswordHash = _passwordHasher.HashPassword(
-            user,
-            request.Password);
-
-        _db.Update(user);
-
-        return Ok(new
-        {
-            Message = "Accounting password updated successfully."
         });
     }
 

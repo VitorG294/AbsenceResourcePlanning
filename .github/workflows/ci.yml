@@ -123,11 +123,43 @@ jobs:
           exit 1
         env:
           ASPNETCORE_URLS: http://localhost:5091
+          ASPNETCORE_ENVIRONMENT: Development
 
       - name: Seed E2E test data
         run: |
+          bootstrap_response=$(curl -fsS -X POST http://localhost:5091/api/auth/bootstrap-accounting \
+            -H "Content-Type: application/json" \
+            -d '{
+              "firstName": "Accounting",
+              "lastName": "Administrator",
+              "email": "accounting@example.com",
+              "employmentStartDate": "2026-01-01",
+              "isHourlyPaid": false,
+              "username": "accounting",
+              "password": "GitHubActionsAccountingPassword2026!"
+            }')
+
+          echo "Accounting account bootstrapped."
+
+          login_response=$(curl -fsS -X POST http://localhost:5091/api/auth/login \
+            -H "Content-Type: application/json" \
+            -d '{
+              "username": "accounting",
+              "password": "GitHubActionsAccountingPassword2026!"
+            }')
+
+          token=$(echo "$login_response" | jq -r '.token')
+
+          if [ -z "$token" ] || [ "$token" = "null" ]; then
+            echo "Failed to obtain an authentication token."
+            exit 1
+          fi
+
+          echo "Accounting login successful."
+
           employee_response=$(curl -fsS -X POST http://localhost:5091/api/employees \
             -H "Content-Type: application/json" \
+            -H "Authorization: Bearer $token" \
             -d '{
               "firstName": "Jane",
               "lastName": "Doe",
@@ -145,6 +177,7 @@ jobs:
 
           curl -fsS -X POST http://localhost:5091/api/holidayaccounts \
             -H "Content-Type: application/json" \
+            -H "Authorization: Bearer $token" \
             -d "{
               \"employeeId\": \"$employee_id\",
               \"accountType\": 0,

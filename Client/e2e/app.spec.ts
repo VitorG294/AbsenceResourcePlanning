@@ -92,29 +92,121 @@ test("employee can be registered successfully", async ({ page }) => {
     ).toBeVisible();
 });
 
-test("employee can submit a holiday request successfully", async ({ page }) => {
+test("employee can submit a holiday request successfully", async ({
+                                                                      page,
+                                                                      request
+                                                                  }) => {
     await page.goto("/holiday-requests");
 
-    const dayOffset = Math.floor(Date.now() / 1000) % 150;
+    // Find the seeded Jane Doe employee by her unique email.
+    const employeesResponse = await request.get(
+        "http://localhost:5091/api/Employees"
+    );
 
-    const requestDate = new Date(
-        Date.UTC(2027, 6, 1 + dayOffset)
-    ).toISOString().slice(0, 10);
+    expect(employeesResponse.ok()).toBeTruthy();
 
-    const submissionForm = page.locator("form");
+    const employees = await employeesResponse.json() as Array<{
+        employeeId: string;
+        firstName: string;
+        lastName: string;
+        email: string;
+    }>;
 
-    await submissionForm.getByLabel("Employee").selectOption({
-        label: "Jane Doe"
-    });
+    const jane = employees.find(
+        employee => employee.email === "jane.doe@example.com"
+    );
+
+    expect(jane, "The seeded Jane Doe employee should exist").toBeDefined();
+
+    // Confirm that this exact employee has a Weeks 1–5 account.
+    const accountsResponse = await request.get(
+        `http://localhost:5091/api/HolidayAccounts/employee/${jane!.employeeId}`
+    );
+
+    expect(accountsResponse.ok()).toBeTruthy();
+
+    const accounts = await accountsResponse.json() as Array<{
+        accountType: number;
+    }>;
+
+    expect(
+        accounts.some(account => account.accountType === 0),
+        "Jane Doe should have a Weeks 1–5 account"
+    ).toBeTruthy();
+
+    // Find an unused weekday for this employee.
+    const requestsResponse = await request.get(
+        "http://localhost:5091/api/HolidayRequests"
+    );
+
+    expect(requestsResponse.ok()).toBeTruthy();
+
+    const existingRequests = await requestsResponse.json() as Array<{
+        employeeId: string;
+        startDate: string;
+        endDate: string;
+        status: number;
+    }>;
+
+    const activeRequests = existingRequests.filter(
+        holidayRequest =>
+            holidayRequest.employeeId === jane!.employeeId &&
+            (holidayRequest.status === 0 || holidayRequest.status === 1)
+    );
+
+    const date = new Date(Date.UTC(2027, 6, 1));
+    let requestDate = "";
+
+    for (let attempt = 0; attempt < 150; attempt++) {
+        const dayOfWeek = date.getUTCDay();
+        const candidate = date.toISOString().slice(0, 10);
+
+        if (
+            dayOfWeek !== 0 &&
+            dayOfWeek !== 6 &&
+            !activeRequests.some(
+                holidayRequest =>
+                    candidate >= holidayRequest.startDate &&
+                    candidate <= holidayRequest.endDate
+            )
+        ) {
+            requestDate = candidate;
+            break;
+        }
+
+        date.setUTCDate(date.getUTCDate() + 1);
+    }
+
+    expect(requestDate, "An unused weekday should be available").not.toBe("");
+
+    const submissionForm = page.locator("form").first();
+
+    // Select the exact employee ID, not just the employee's name.
+    await submissionForm.getByLabel("Employee").selectOption(
+        jane!.employeeId
+    );
 
     await submissionForm.getByLabel("Holiday Account").selectOption("0");
 
     await submissionForm.getByLabel("Start Date").fill(requestDate);
     await submissionForm.getByLabel("End Date").fill(requestDate);
 
+    const responsePromise = page.waitForResponse(response =>
+        response.url().toLowerCase().includes("/api/holidayrequests") &&
+        response.request().method() === "POST"
+    );
+
     await submissionForm.getByRole("button", {
         name: "Submit Holiday Request"
     }).click();
+
+    const apiResponse = await responsePromise;
+    const responseBody = await apiResponse.text();
+
+    expect(
+        apiResponse.status(),
+        `Holiday request API response: ${apiResponse.status()}\n${responseBody}`
+    ).toBe(201);
 
     await expect(
         page.getByText("Holiday request submitted successfully.")

@@ -25,6 +25,9 @@ jobs:
 
     env:
       ConnectionStrings__DefaultConnection: "Server=localhost,1433;Database=AbsenceResourcePlanningTests;User Id=sa;Password=GitHubActions!2026Strong;Encrypt=False;TrustServerCertificate=True;"
+      Jwt__Key: "github-actions-test-signing-key-at-least-32-characters-long"
+      Jwt__Issuer: "AbsenceResourcePlanning"
+      Jwt__Audience: "AbsenceResourcePlanningClient"
 
     steps:
       - name: Checkout repository
@@ -120,11 +123,68 @@ jobs:
           exit 1
         env:
           ASPNETCORE_URLS: http://localhost:5091
+          ASPNETCORE_ENVIRONMENT: Development
 
       - name: Seed E2E test data
         run: |
+          bootstrap_response=$(curl -fsS -X POST http://localhost:5091/api/auth/bootstrap-accounting \
+            -H "Content-Type: application/json" \
+            -d '{
+              "firstName": "Accounting",
+              "lastName": "Administrator",
+              "email": "accounting@example.com",
+              "employmentStartDate": "2026-01-01",
+              "isHourlyPaid": false,
+              "username": "accounting",
+              "password": "GitHubActionsAccountingPassword2026!"
+            }')
+
+          accounting_employee_id=$(echo "$bootstrap_response" | jq -r '.employeeId')
+
+          if [ -z "$accounting_employee_id" ] || [ "$accounting_employee_id" = "null" ]; then
+            echo "Failed to obtain the Accounting employee ID."
+            echo "$bootstrap_response"
+            exit 1
+          fi
+
+          echo "Accounting account bootstrapped."
+
+          login_response=$(curl -fsS -X POST http://localhost:5091/api/auth/login \
+            -H "Content-Type: application/json" \
+            -d '{
+              "username": "accounting",
+              "password": "GitHubActionsAccountingPassword2026!"
+            }')
+
+          token=$(echo "$login_response" | jq -r '.token')
+
+          if [ -z "$token" ] || [ "$token" = "null" ]; then
+            echo "Failed to obtain an authentication token."
+            exit 1
+          fi
+
+          echo "Accounting login successful."
+
+          # Create a Weeks 1–5 account for the Accounting Administrator.
+          curl -fsS -X POST http://localhost:5091/api/holidayaccounts \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer $token" \
+            -d "{
+              \"employeeId\": \"$accounting_employee_id\",
+              \"accountType\": 0,
+              \"balance\": 185,
+              \"earningPeriodStart\": \"2026-09-01\",
+              \"earningPeriodEnd\": \"2027-08-31\",
+              \"usagePeriodStart\": \"2027-09-01\",
+              \"usagePeriodEnd\": \"2028-12-31\"
+            }"
+
+          echo "Accounting holiday account created."
+
+          # Create Jane Doe for the employee registration test data.
           employee_response=$(curl -fsS -X POST http://localhost:5091/api/employees \
             -H "Content-Type: application/json" \
+            -H "Authorization: Bearer $token" \
             -d '{
               "firstName": "Jane",
               "lastName": "Doe",
@@ -142,15 +202,18 @@ jobs:
 
           curl -fsS -X POST http://localhost:5091/api/holidayaccounts \
             -H "Content-Type: application/json" \
+            -H "Authorization: Bearer $token" \
             -d "{
               \"employeeId\": \"$employee_id\",
               \"accountType\": 0,
-              \"balance\": 25,
+              \"balance\": 185,
               \"earningPeriodStart\": \"2026-09-01\",
               \"earningPeriodEnd\": \"2027-08-31\",
-              \"usagePeriodStart\": \"2026-09-01\",
-              \"usagePeriodEnd\": \"2027-12-31\"
+              \"usagePeriodStart\": \"2027-09-01\",
+              \"usagePeriodEnd\": \"2028-12-31\"
             }"
+
+          echo "Jane Doe and her holiday account created."
 
       - name: Install Playwright browser
         working-directory: Client

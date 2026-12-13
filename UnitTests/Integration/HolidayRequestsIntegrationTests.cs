@@ -1,11 +1,17 @@
 ﻿
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using Api.Dtos;
 using Infrastructure.Data;
 using Infrastructure.Entities;
 using LinqToDB;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 
 namespace UnitTests.Integration;
 
@@ -22,8 +28,58 @@ public class HolidayRequestsIntegrationTests
         _client = factory.CreateClient();
     }
 
+    private void SetAuthorization(string role, Guid employeeId)
+    {
+        var jwtOptions = _factory.Services
+            .GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
+            .Get(JwtBearerDefaults.AuthenticationScheme);
+
+        var validationParameters =
+            jwtOptions.TokenValidationParameters;
+
+        var signingKey = validationParameters.IssuerSigningKey
+            ?? throw new InvalidOperationException(
+                "The API JWT signing key is not configured.");
+
+        var issuer = validationParameters.ValidIssuer
+            ?? throw new InvalidOperationException(
+                "The API JWT issuer is not configured.");
+
+        var audience = validationParameters.ValidAudience
+            ?? throw new InvalidOperationException(
+                "The API JWT audience is not configured.");
+
+        var credentials = new SigningCredentials(
+            signingKey,
+            SecurityAlgorithms.HmacSha256);
+
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new(ClaimTypes.Name, "integration-test"),
+            new(ClaimTypes.Role, role),
+            new("EmployeeId", employeeId.ToString())
+        };
+
+        var token = new JwtSecurityToken(
+            issuer: issuer,
+            audience: audience,
+            claims: claims,
+            expires: DateTime.UtcNow.AddMinutes(10),
+            signingCredentials: credentials);
+
+        var tokenString =
+            new JwtSecurityTokenHandler().WriteToken(token);
+
+        _client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", tokenString);
+    }
+
     private async Task<EmployeeResponse> CreateEmployee()
     {
+        // Employee creation requires Accounting authorization.
+        SetAuthorization("Accounting", Guid.NewGuid());
+
         var request = new CreateEmployeeRequest
         {
             FirstName = "Test",
@@ -92,6 +148,8 @@ public class HolidayRequestsIntegrationTests
     [Fact]
     public async Task GetHolidayRequests_ReturnsOk()
     {
+        SetAuthorization("Accounting", Guid.NewGuid());
+
         var response = await _client.GetAsync("/api/holidayrequests");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -101,7 +159,10 @@ public class HolidayRequestsIntegrationTests
     public async Task CreateHolidayRequest_ReturnsCreatedRequest()
     {
         var employee = await CreateEmployee();
+
         await CreateHolidayAccount(employee.EmployeeId);
+
+        SetAuthorization("Employee", employee.EmployeeId);
 
         var request = new CreateHolidayRequest
         {
@@ -128,7 +189,10 @@ public class HolidayRequestsIntegrationTests
     public async Task GetHolidayRequest_ReturnsCreatedRequest()
     {
         var employee = await CreateEmployee();
+
         await CreateHolidayAccount(employee.EmployeeId);
+
+        SetAuthorization("Employee", employee.EmployeeId);
 
         var createdRequest =
             await CreateHolidayRequest(employee.EmployeeId);
@@ -155,8 +219,14 @@ public class HolidayRequestsIntegrationTests
 
         var reviewer = await CreateEmployee();
 
+        // The employee submits their own request.
+        SetAuthorization("Employee", employee.EmployeeId);
+
         var createdRequest =
             await CreateHolidayRequest(employee.EmployeeId);
+
+        // Accounting reviews the request.
+        SetAuthorization("Accounting", reviewer.EmployeeId);
 
         var review = new ReviewHolidayRequest
         {
@@ -187,7 +257,10 @@ public class HolidayRequestsIntegrationTests
     public async Task CancelHolidayRequest_ChangesStatusToCancelled()
     {
         var employee = await CreateEmployee();
+
         await CreateHolidayAccount(employee.EmployeeId);
+
+        SetAuthorization("Employee", employee.EmployeeId);
 
         var createdRequest =
             await CreateHolidayRequest(employee.EmployeeId);
@@ -215,7 +288,10 @@ public class HolidayRequestsIntegrationTests
     public async Task CreateHolidayRequest_WithOverlappingDates_ReturnsConflict()
     {
         var employee = await CreateEmployee();
+
         await CreateHolidayAccount(employee.EmployeeId);
+
+        SetAuthorization("Employee", employee.EmployeeId);
 
         await CreateHolidayRequest(employee.EmployeeId);
 
@@ -237,7 +313,10 @@ public class HolidayRequestsIntegrationTests
     public async Task CreateHolidayRequest_WithInvalidDateRange_ReturnsBadRequest()
     {
         var employee = await CreateEmployee();
+
         await CreateHolidayAccount(employee.EmployeeId);
+
+        SetAuthorization("Employee", employee.EmployeeId);
 
         var request = new CreateHolidayRequest
         {

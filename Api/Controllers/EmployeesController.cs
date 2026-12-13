@@ -3,12 +3,14 @@ using Api.Dtos;
 using Infrastructure.Data;
 using Infrastructure.Entities;
 using LinqToDB;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize(Policy = "Accounting")]
 public class EmployeesController : ControllerBase
 {
     private readonly AbsenceResourcePlanningDataConnection _db;
@@ -70,7 +72,6 @@ public class EmployeesController : ControllerBase
     public async Task<ActionResult<EmployeeResponse>> CreateEmployee(
         CreateEmployeeRequest request)
     {
-        // Check whether the email address is already in use.
         var emailAlreadyExists = _db.Employees
             .Any(e => e.Email == request.Email);
 

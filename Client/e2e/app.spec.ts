@@ -1,8 +1,49 @@
-ï»¿
-import { test, expect } from "@playwright/test";
+
+import { test, expect, type Page } from "@playwright/test";
+
+const ACCOUNTING_USERNAME = "accounting";
+const ACCOUNTING_PASSWORD = "GitHubActionsAccountingPassword2026!";
+const API_URL = "http://localhost:5091";
+const SESSION_STORAGE_KEY = "absence-resource-planning-session";
+
+interface AuthSession {
+    token: string;
+    employeeId: string;
+}
+
+async function login(page: Page): Promise<void> {
+    await page.goto("/");
+
+    await page.getByLabel("Username").fill(ACCOUNTING_USERNAME);
+    await page.getByLabel("Password").fill(ACCOUNTING_PASSWORD);
+
+    await page.getByRole("button", { name: "Login" }).click();
+
+    await expect(
+        page.getByRole("heading", { name: "Dashboard" })
+    ).toBeVisible();
+}
+
+async function getAuthSession(page: Page): Promise<AuthSession> {
+    return page.evaluate((storageKey) => {
+        const storedSession = localStorage.getItem(storageKey);
+
+        if (!storedSession) {
+            throw new Error("The authenticated session was not found.");
+        }
+
+        const session = JSON.parse(storedSession) as AuthSession;
+
+        if (!session.token || !session.employeeId) {
+            throw new Error("The authenticated session is incomplete.");
+        }
+
+        return session;
+    }, SESSION_STORAGE_KEY);
+}
 
 test("dashboard loads successfully", async ({ page }) => {
-    await page.goto("/");
+    await login(page);
 
     await expect(
         page.getByRole("heading", { name: "Absence Resource Planning" })
@@ -18,7 +59,7 @@ test("dashboard loads successfully", async ({ page }) => {
 });
 
 test("navigation opens the Employees page", async ({ page }) => {
-    await page.goto("/");
+    await login(page);
 
     await page.getByRole("link", { name: "Employees" }).click();
 
@@ -32,7 +73,7 @@ test("navigation opens the Employees page", async ({ page }) => {
 });
 
 test("navigation opens the Holiday Accounts page", async ({ page }) => {
-    await page.goto("/");
+    await login(page);
 
     await page.getByRole("link", { name: "Holiday Accounts" }).click();
 
@@ -46,7 +87,7 @@ test("navigation opens the Holiday Accounts page", async ({ page }) => {
 });
 
 test("navigation opens the Holiday Requests page", async ({ page }) => {
-    await page.goto("/");
+    await login(page);
 
     await page.getByRole("link", { name: "Holiday Requests" }).click();
 
@@ -64,6 +105,8 @@ test("navigation opens the Holiday Requests page", async ({ page }) => {
 });
 
 test("employee can be registered successfully", async ({ page }) => {
+    await login(page);
+
     await page.goto("/employees");
 
     const uniqueEmail = `playwright-${Date.now()}@example.com`;
@@ -96,11 +139,20 @@ test("employee can submit a holiday request successfully", async ({
                                                                       page,
                                                                       request
                                                                   }) => {
+    await login(page);
+
     await page.goto("/holiday-requests");
 
-    // Find the seeded Jane Doe employee by her unique email.
+    const session = await getAuthSession(page);
+
+    const headers = {
+        Authorization: `Bearer ${session.token}`
+    };
+
+    // The request must belong to the authenticated employee.
     const employeesResponse = await request.get(
-        "http://localhost:5091/api/Employees"
+        `${API_URL}/api/Employees`,
+        { headers }
     );
 
     expect(employeesResponse.ok()).toBeTruthy();
@@ -109,18 +161,21 @@ test("employee can submit a holiday request successfully", async ({
         employeeId: string;
         firstName: string;
         lastName: string;
-        email: string;
     }>;
 
-    const jane = employees.find(
-        employee => employee.email === "jane.doe@example.com"
+    const accountingEmployee = employees.find(
+        employee => employee.employeeId === session.employeeId
     );
 
-    expect(jane, "The seeded Jane Doe employee should exist").toBeDefined();
+    expect(
+        accountingEmployee,
+        "The authenticated Accounting employee should exist"
+    ).toBeDefined();
 
-    // Confirm that this exact employee has a Weeks 1â€“5 account.
+    // Confirm that the Accounting employee has a Weeks 1–5 account.
     const accountsResponse = await request.get(
-        `http://localhost:5091/api/HolidayAccounts/employee/${jane!.employeeId}`
+        `${API_URL}/api/HolidayAccounts/employee/${session.employeeId}`,
+        { headers }
     );
 
     expect(accountsResponse.ok()).toBeTruthy();
@@ -131,12 +186,13 @@ test("employee can submit a holiday request successfully", async ({
 
     expect(
         accounts.some(account => account.accountType === 0),
-        "Jane Doe should have a Weeks 1â€“5 account"
+        "The Accounting employee should have a Weeks 1–5 account"
     ).toBeTruthy();
 
-    // Find an unused weekday for this employee.
+    // Find an unused weekday for the authenticated employee.
     const requestsResponse = await request.get(
-        "http://localhost:5091/api/HolidayRequests"
+        `${API_URL}/api/HolidayRequests`,
+        { headers }
     );
 
     expect(requestsResponse.ok()).toBeTruthy();
@@ -150,7 +206,7 @@ test("employee can submit a holiday request successfully", async ({
 
     const activeRequests = existingRequests.filter(
         holidayRequest =>
-            holidayRequest.employeeId === jane!.employeeId &&
+            holidayRequest.employeeId === session.employeeId &&
             (holidayRequest.status === 0 || holidayRequest.status === 1)
     );
 
@@ -177,13 +233,15 @@ test("employee can submit a holiday request successfully", async ({
         date.setUTCDate(date.getUTCDate() + 1);
     }
 
-    expect(requestDate, "An unused weekday should be available").not.toBe("");
+    expect(
+        requestDate,
+        "An unused weekday should be available"
+    ).not.toBe("");
 
     const submissionForm = page.locator("form").first();
 
-    // Select the exact employee ID, not just the employee's name.
     await submissionForm.getByLabel("Employee").selectOption(
-        jane!.employeeId
+        session.employeeId
     );
 
     await submissionForm.getByLabel("Holiday Account").selectOption("0");
@@ -213,7 +271,7 @@ test("employee can submit a holiday request successfully", async ({
     ).toBeVisible();
 
     const requestRow = page.getByRole("row").filter({
-        hasText: "Jane Doe"
+        hasText: `${accountingEmployee!.firstName} ${accountingEmployee!.lastName}`
     }).filter({
         hasText: requestDate
     });

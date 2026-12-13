@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using Api.Dtos;
 using Infrastructure.Data;
 using Infrastructure.Entities;
+using LinqToDB;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace UnitTests.Integration;
@@ -49,10 +50,10 @@ public class HolidayRequestsIntegrationTests
     {
         using var scope = _factory.Services.CreateScope();
 
-        var dbContext = scope.ServiceProvider
-            .GetRequiredService<AbsenceResourcePlanningDbContext>();
+        var db = scope.ServiceProvider
+            .GetRequiredService<AbsenceResourcePlanningDataConnection>();
 
-        dbContext.HolidayAccounts.Add(new HolidayAccount
+        await db.InsertAsync(new HolidayAccount
         {
             EmployeeId = employeeId,
             AccountType = HolidayAccountType.Weeks1To5,
@@ -62,8 +63,6 @@ public class HolidayRequestsIntegrationTests
             UsagePeriodStart = new DateOnly(2026, 1, 1),
             UsagePeriodEnd = new DateOnly(2028, 12, 31)
         });
-
-        await dbContext.SaveChangesAsync();
     }
 
     private async Task<HolidayRequestResponse> CreateHolidayRequest(

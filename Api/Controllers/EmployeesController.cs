@@ -2,8 +2,8 @@
 using Api.Dtos;
 using Infrastructure.Data;
 using Infrastructure.Entities;
+using LinqToDB;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace Api.Controllers;
 
@@ -11,19 +11,19 @@ namespace Api.Controllers;
 [Route("api/[controller]")]
 public class EmployeesController : ControllerBase
 {
-    private readonly AbsenceResourcePlanningDbContext _dbContext;
+    private readonly AbsenceResourcePlanningDataConnection _db;
 
     public EmployeesController(
-        AbsenceResourcePlanningDbContext dbContext)
+        AbsenceResourcePlanningDataConnection db)
     {
-        _dbContext = dbContext;
+        _db = db;
     }
 
     // GET: api/employees
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<EmployeeResponse>>> GetEmployees()
+    public ActionResult<IEnumerable<EmployeeResponse>> GetEmployees()
     {
-        var employees = await _dbContext.Employees
+        var employees = _db.Employees
             .Select(e => new EmployeeResponse
             {
                 EmployeeId = e.EmployeeId,
@@ -34,16 +34,16 @@ public class EmployeesController : ControllerBase
                 EmploymentEndDate = e.EmploymentEndDate,
                 IsHourlyPaid = e.IsHourlyPaid
             })
-            .ToListAsync();
+            .ToList();
 
         return Ok(employees);
     }
 
     // GET: api/employees/{id}
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<EmployeeResponse>> GetEmployee(Guid id)
+    public ActionResult<EmployeeResponse> GetEmployee(Guid id)
     {
-        var employee = await _dbContext.Employees
+        var employee = _db.Employees
             .Where(e => e.EmployeeId == id)
             .Select(e => new EmployeeResponse
             {
@@ -55,7 +55,7 @@ public class EmployeesController : ControllerBase
                 EmploymentEndDate = e.EmploymentEndDate,
                 IsHourlyPaid = e.IsHourlyPaid
             })
-            .FirstOrDefaultAsync();
+            .FirstOrDefault();
 
         if (employee == null)
         {
@@ -71,8 +71,8 @@ public class EmployeesController : ControllerBase
         CreateEmployeeRequest request)
     {
         // Check whether the email address is already in use.
-        var emailAlreadyExists = await _dbContext.Employees
-            .AnyAsync(e => e.Email == request.Email);
+        var emailAlreadyExists = _db.Employees
+            .Any(e => e.Email == request.Email);
 
         if (emailAlreadyExists)
         {
@@ -93,9 +93,7 @@ public class EmployeesController : ControllerBase
             IsHourlyPaid = request.IsHourlyPaid
         };
 
-        _dbContext.Employees.Add(employee);
-
-        await _dbContext.SaveChangesAsync();
+        await _db.InsertAsync(employee);
 
         var response = new EmployeeResponse
         {

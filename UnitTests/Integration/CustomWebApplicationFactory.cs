@@ -1,10 +1,7 @@
-﻿using Infrastructure.Data;
-using Microsoft.AspNetCore.Hosting;
+﻿using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
 
 namespace UnitTests.Integration;
 
@@ -12,24 +9,30 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        var databaseName = Guid.NewGuid().ToString();
-
-        builder.ConfigureServices(services =>
+        // Read the normal connection string.
+        builder.ConfigureAppConfiguration((_, configuration) =>
         {
-            // Remove the original database context registrations.
-            services.RemoveAll<AbsenceResourcePlanningDbContext>();
-            services.RemoveAll<DbContextOptions<AbsenceResourcePlanningDbContext>>();
-            services.RemoveAll<DbContextOptions>();
+            var settings = configuration.Build();
 
-            // Remove the original SQL Server provider configuration.
-            services.RemoveAll<
-                IDbContextOptionsConfiguration<AbsenceResourcePlanningDbContext>>();
+            var connectionString =
+                settings.GetConnectionString("DefaultConnection")
+                ?? throw new InvalidOperationException(
+                    "Database connection string is missing.");
 
-            // Use the same in-memory database for every request.
-            services.AddDbContext<AbsenceResourcePlanningDbContext>(options =>
-            {
-                options.UseInMemoryDatabase(databaseName);
-            });
+            // Change only the database name.
+            var sqlConnectionString =
+                new SqlConnectionStringBuilder(connectionString)
+                {
+                    InitialCatalog = "AbsenceResourcePlanningTests"
+                };
+
+            // Override the connection string used by the API.
+            configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:DefaultConnection"] =
+                        sqlConnectionString.ConnectionString
+                });
         });
     }
 }

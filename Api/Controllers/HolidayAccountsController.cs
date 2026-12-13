@@ -2,8 +2,8 @@
 using Api.Dtos;
 using Infrastructure.Data;
 using Infrastructure.Entities;
+using LinqToDB;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace Api.Controllers;
 
@@ -11,30 +11,30 @@ namespace Api.Controllers;
 [Route("api/[controller]")]
 public class HolidayAccountsController : ControllerBase
 {
-    private readonly AbsenceResourcePlanningDbContext _dbContext;
+    private readonly AbsenceResourcePlanningDataConnection _db;
 
     public HolidayAccountsController(
-        AbsenceResourcePlanningDbContext dbContext)
+        AbsenceResourcePlanningDataConnection db)
     {
-        _dbContext = dbContext;
+        _db = db;
     }
 
     // GET: api/holidayaccounts/employee/{employeeId}
     [HttpGet("employee/{employeeId:guid}")]
-    public async Task<ActionResult<IEnumerable<HolidayAccount>>>
+    public ActionResult<IEnumerable<HolidayAccount>>
         GetEmployeeHolidayAccounts(Guid employeeId)
     {
-        var employeeExists = await _dbContext.Employees
-            .AnyAsync(e => e.EmployeeId == employeeId);
+        var employeeExists = _db.Employees
+            .Any(e => e.EmployeeId == employeeId);
 
         if (!employeeExists)
         {
             return NotFound("The employee does not exist.");
         }
 
-        var accounts = await _dbContext.HolidayAccounts
+        var accounts = _db.HolidayAccounts
             .Where(a => a.EmployeeId == employeeId)
-            .ToListAsync();
+            .ToList();
 
         return Ok(accounts);
     }
@@ -51,16 +51,16 @@ public class HolidayAccountsController : ControllerBase
                 "The start of a period cannot be after its end.");
         }
 
-        var employeeExists = await _dbContext.Employees
-            .AnyAsync(e => e.EmployeeId == request.EmployeeId);
+        var employeeExists = _db.Employees
+            .Any(e => e.EmployeeId == request.EmployeeId);
 
         if (!employeeExists)
         {
             return NotFound("The employee does not exist.");
         }
 
-        var accountExists = await _dbContext.HolidayAccounts
-            .AnyAsync(a =>
+        var accountExists = _db.HolidayAccounts
+            .Any(a =>
                 a.EmployeeId == request.EmployeeId &&
                 a.AccountType == request.AccountType);
 
@@ -81,9 +81,7 @@ public class HolidayAccountsController : ControllerBase
             UsagePeriodEnd = request.UsagePeriodEnd
         };
 
-        _dbContext.HolidayAccounts.Add(account);
-
-        await _dbContext.SaveChangesAsync();
+        await _db.InsertAsync(account);
 
         return Created(
             $"/api/holidayaccounts/employee/{account.EmployeeId}",

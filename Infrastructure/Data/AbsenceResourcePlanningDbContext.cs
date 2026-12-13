@@ -32,6 +32,9 @@ public class AbsenceResourcePlanningDbContext : DbContext
     public DbSet<NonWorkingDay> NonWorkingDays =>
         Set<NonWorkingDay>();
 
+    public DbSet<UserAccount> UserAccounts =>
+        Set<UserAccount>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -79,9 +82,17 @@ public class AbsenceResourcePlanningDbContext : DbContext
         modelBuilder.Entity<NonWorkingDay>()
             .HasKey(d => d.NonWorkingDayId);
 
+        modelBuilder.Entity<UserAccount>()
+            .HasKey(u => u.UserAccountId);
+
         // Configure unique employee email addresses.
         modelBuilder.Entity<Employee>()
             .HasIndex(e => e.Email)
+            .IsUnique();
+
+        // Configure unique usernames.
+        modelBuilder.Entity<UserAccount>()
+            .HasIndex(u => u.Username)
             .IsUnique();
 
         // Configure relationships.
@@ -119,6 +130,12 @@ public class AbsenceResourcePlanningDbContext : DbContext
             .HasOne<HolidayRequest>()
             .WithMany()
             .HasForeignKey(d => d.HolidayRequestId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<UserAccount>()
+            .HasOne<Employee>()
+            .WithMany()
+            .HasForeignKey(u => u.EmployeeId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

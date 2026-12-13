@@ -1,14 +1,17 @@
 ﻿
+using System.Security.Claims;
 using Api.Dtos;
 using Infrastructure.Data;
 using Infrastructure.Entities;
 using LinqToDB;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize(Policy = "Employee")]
 public class HolidayRequestsController : ControllerBase
 {
     private readonly AbsenceResourcePlanningDataConnection _db;
@@ -19,8 +22,8 @@ public class HolidayRequestsController : ControllerBase
         _db = db;
     }
 
-    // GET: api/holidayrequests
     [HttpGet]
+    [Authorize(Policy = "Accounting")]
     public ActionResult<IEnumerable<HolidayRequestResponse>>
         GetHolidayRequests()
     {
@@ -43,7 +46,6 @@ public class HolidayRequestsController : ControllerBase
         return Ok(requests);
     }
 
-    // GET: api/holidayrequests/{id}
     [HttpGet("{id:guid}")]
     public ActionResult<HolidayRequestResponse>
         GetHolidayRequest(Guid id)
@@ -70,14 +72,23 @@ public class HolidayRequestsController : ControllerBase
             return NotFound();
         }
 
+        if (!CanAccessEmployee(request.EmployeeId))
+        {
+            return Forbid();
+        }
+
         return Ok(request);
     }
 
-    // GET: api/holidayrequests/employee/{employeeId}
     [HttpGet("employee/{employeeId:guid}")]
     public ActionResult<IEnumerable<HolidayRequestResponse>>
         GetEmployeeHolidayRequests(Guid employeeId)
     {
+        if (!CanAccessEmployee(employeeId))
+        {
+            return Forbid();
+        }
+
         var requests = _db.HolidayRequests
             .Where(r => r.EmployeeId == employeeId)
             .Select(r => new HolidayRequestResponse
@@ -98,11 +109,18 @@ public class HolidayRequestsController : ControllerBase
         return Ok(requests);
     }
 
-    // POST: api/holidayrequests
     [HttpPost]
     public async Task<ActionResult<HolidayRequestResponse>>
         CreateHolidayRequest(CreateHolidayRequest request)
     {
+        var authenticatedEmployeeId = GetAuthenticatedEmployeeId();
+
+        if (authenticatedEmployeeId == null ||
+            authenticatedEmployeeId.Value != request.EmployeeId)
+        {
+            return Forbid();
+        }
+
         if (request.StartDate > request.EndDate)
         {
             return BadRequest(new
@@ -180,8 +198,8 @@ public class HolidayRequestsController : ControllerBase
             response);
     }
 
-    // PUT: api/holidayrequests/{id}/approve
     [HttpPut("{id:guid}/approve")]
+    [Authorize(Policy = "Accounting")]
     public Task<IActionResult> ApproveHolidayRequest(
         Guid id,
         ReviewHolidayRequest review)
@@ -189,8 +207,8 @@ public class HolidayRequestsController : ControllerBase
         return ReviewRequest(id, review, HolidayRequestStatus.Approved);
     }
 
-    // PUT: api/holidayrequests/{id}/reject
     [HttpPut("{id:guid}/reject")]
+    [Authorize(Policy = "Accounting")]
     public Task<IActionResult> RejectHolidayRequest(
         Guid id,
         ReviewHolidayRequest review)
@@ -198,7 +216,6 @@ public class HolidayRequestsController : ControllerBase
         return ReviewRequest(id, review, HolidayRequestStatus.Rejected);
     }
 
-    // PUT: api/holidayrequests/{id}/cancel
     [HttpPut("{id:guid}/cancel")]
     public async Task<IActionResult> CancelHolidayRequest(Guid id)
     {
@@ -208,6 +225,11 @@ public class HolidayRequestsController : ControllerBase
         if (request == null)
         {
             return NotFound();
+        }
+
+        if (!CanAccessEmployee(request.EmployeeId))
+        {
+            return Forbid();
         }
 
         if (request.Status != HolidayRequestStatus.Pending)
@@ -230,26 +252,39 @@ public class HolidayRequestsController : ControllerBase
         ReviewHolidayRequest review,
         HolidayRequestStatus newStatus)
     {
+        var reviewerEmployeeId = GetAuthenticatedEmployeeId();
+
+        if (reviewerEmployeeId == null ||
+            reviewerEmployeeId.Value != review.ReviewedByEmployeeId)
+        {
+            return Forbid();
+        }
+
         var request = _db.HolidayRequests
             .FirstOrDefault(r => r.HolidayRequestId == id);
 
         if (request == null)
         {
-            return new NotFoundResult();
+            return NotFound();
+        }
+
+        if (request.EmployeeId == reviewerEmployeeId.Value)
+        {
+            return Forbid();
         }
 
         if (request.Status != HolidayRequestStatus.Pending)
         {
-            return new BadRequestObjectResult(
+            return BadRequest(
                 "Only pending requests can be reviewed.");
         }
 
         var reviewerExists = _db.Employees
-            .Any(e => e.EmployeeId == review.ReviewedByEmployeeId);
+            .Any(e => e.EmployeeId == reviewerEmployeeId.Value);
 
         if (!reviewerExists)
         {
-            return new NotFoundObjectResult(
+            return NotFound(
                 "The reviewing employee does not exist.");
         }
 
@@ -265,14 +300,14 @@ public class HolidayRequestsController : ControllerBase
 
             if (account == null)
             {
-                return new BadRequestObjectResult(
+                return BadRequest(
                     "The employee does not have this holiday account.");
             }
 
             if (request.StartDate < account.UsagePeriodStart ||
                 request.EndDate > account.UsagePeriodEnd)
             {
-                return new BadRequestObjectResult(
+                return BadRequest(
                     "The requested dates are outside the account usage period.");
             }
 
@@ -329,18 +364,17 @@ public class HolidayRequestsController : ControllerBase
 
             if (daysToDeduct == 0)
             {
-                return new BadRequestObjectResult(
+                return BadRequest(
                     "The request contains no working days.");
             }
 
             if (account.Balance < daysToDeduct)
             {
-                return new BadRequestObjectResult(
+                return BadRequest(
                     "The employee does not have enough holiday balance.");
             }
         }
 
-        // Save all review changes in one database transaction.
         using var transaction = _db.BeginTransaction();
 
         if (newStatus == HolidayRequestStatus.Approved && account != null)
@@ -373,7 +407,7 @@ public class HolidayRequestsController : ControllerBase
         }
 
         request.Status = newStatus;
-        request.ReviewedByEmployeeId = review.ReviewedByEmployeeId;
+        request.ReviewedByEmployeeId = reviewerEmployeeId.Value;
         request.ReviewedAt = DateTimeOffset.UtcNow;
         request.DecisionComment = review.DecisionComment;
 
@@ -381,6 +415,21 @@ public class HolidayRequestsController : ControllerBase
 
         transaction.Commit();
 
-        return new NoContentResult();
+        return NoContent();
+    }
+
+    private Guid? GetAuthenticatedEmployeeId()
+    {
+        var employeeId = User.FindFirst("EmployeeId")?.Value;
+
+        return Guid.TryParse(employeeId, out var parsedEmployeeId)
+            ? parsedEmployeeId
+            : null;
+    }
+
+    private bool CanAccessEmployee(Guid employeeId)
+    {
+        return User.IsInRole("Accounting") ||
+               GetAuthenticatedEmployeeId() == employeeId;
     }
 }

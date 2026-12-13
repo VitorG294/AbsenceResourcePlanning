@@ -14,67 +14,29 @@ public class AbsenceResourcePlanningDataConnection : DataConnection
     }
 
     public ITable<Employee> Employees => this.GetTable<Employee>();
-
-    public ITable<EmployeeWorkSchedule> EmployeeWorkSchedules =>
-        this.GetTable<EmployeeWorkSchedule>();
-
-    public ITable<HolidayAccount> HolidayAccounts =>
-        this.GetTable<HolidayAccount>();
-
-    public ITable<HolidayAccountTransaction> HolidayAccountTransactions =>
-        this.GetTable<HolidayAccountTransaction>();
-
-    public ITable<HolidayRequest> HolidayRequests =>
-        this.GetTable<HolidayRequest>();
-
-    public ITable<HolidayRequestDay> HolidayRequestDays =>
-        this.GetTable<HolidayRequestDay>();
-
-    public ITable<NonWorkingDay> NonWorkingDays =>
-        this.GetTable<NonWorkingDay>();
+    public ITable<EmployeeWorkSchedule> EmployeeWorkSchedules => this.GetTable<EmployeeWorkSchedule>();
+    public ITable<HolidayAccount> HolidayAccounts => this.GetTable<HolidayAccount>();
+    public ITable<HolidayAccountTransaction> HolidayAccountTransactions => this.GetTable<HolidayAccountTransaction>();
+    public ITable<HolidayRequest> HolidayRequests => this.GetTable<HolidayRequest>();
+    public ITable<HolidayRequestDay> HolidayRequestDays => this.GetTable<HolidayRequestDay>();
+    public ITable<NonWorkingDay> NonWorkingDays => this.GetTable<NonWorkingDay>();
+    public ITable<UserAccount> UserAccounts => this.GetTable<UserAccount>();
 
     public static MappingSchema CreateMappingSchema()
     {
         var mappingSchema = new MappingSchema();
         var builder = new FluentMappingBuilder(mappingSchema);
 
-        builder.Entity<Employee>()
-            .HasTableName("Employees")
-            .HasSchemaName("dbo")
-            .HasPrimaryKey(e => e.EmployeeId);
-
-        builder.Entity<EmployeeWorkSchedule>()
-            .HasTableName("EmployeeWorkSchedules")
-            .HasSchemaName("dbo")
-            .HasPrimaryKey(s => s.EmployeeWorkScheduleId);
-
-        builder.Entity<HolidayAccount>()
-            .HasTableName("HolidayAccounts")
-            .HasSchemaName("dbo")
-            .HasPrimaryKey(a => a.HolidayAccountId);
-
-        builder.Entity<HolidayAccountTransaction>()
-            .HasTableName("HolidayAccountTransactions")
-            .HasSchemaName("dbo")
-            .HasPrimaryKey(t => t.HolidayAccountTransactionId);
-
-        builder.Entity<HolidayRequest>()
-            .HasTableName("HolidayRequests")
-            .HasSchemaName("dbo")
-            .HasPrimaryKey(r => r.HolidayRequestId);
-
-        builder.Entity<HolidayRequestDay>()
-            .HasTableName("HolidayRequestDays")
-            .HasSchemaName("dbo")
-            .HasPrimaryKey(d => d.HolidayRequestDayId);
-
-        builder.Entity<NonWorkingDay>()
-            .HasTableName("NonWorkingDays")
-            .HasSchemaName("dbo")
-            .HasPrimaryKey(d => d.NonWorkingDayId);
+        builder.Entity<Employee>().HasTableName("Employees").HasSchemaName("dbo").HasPrimaryKey(e => e.EmployeeId);
+        builder.Entity<EmployeeWorkSchedule>().HasTableName("EmployeeWorkSchedules").HasSchemaName("dbo").HasPrimaryKey(s => s.EmployeeWorkScheduleId);
+        builder.Entity<HolidayAccount>().HasTableName("HolidayAccounts").HasSchemaName("dbo").HasPrimaryKey(a => a.HolidayAccountId);
+        builder.Entity<HolidayAccountTransaction>().HasTableName("HolidayAccountTransactions").HasSchemaName("dbo").HasPrimaryKey(t => t.HolidayAccountTransactionId);
+        builder.Entity<HolidayRequest>().HasTableName("HolidayRequests").HasSchemaName("dbo").HasPrimaryKey(r => r.HolidayRequestId);
+        builder.Entity<HolidayRequestDay>().HasTableName("HolidayRequestDays").HasSchemaName("dbo").HasPrimaryKey(d => d.HolidayRequestDayId);
+        builder.Entity<NonWorkingDay>().HasTableName("NonWorkingDays").HasSchemaName("dbo").HasPrimaryKey(d => d.NonWorkingDayId);
+        builder.Entity<UserAccount>().HasTableName("UserAccounts").HasSchemaName("dbo").HasPrimaryKey(u => u.UserAccountId);
 
         builder.Build();
-
         return mappingSchema;
     }
 }

@@ -3,12 +3,14 @@ using Api.Dtos;
 using Infrastructure.Data;
 using Infrastructure.Entities;
 using LinqToDB;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize(Policy = "Employee")]
 public class HolidayAccountsController : ControllerBase
 {
     private readonly AbsenceResourcePlanningDataConnection _db;
@@ -24,6 +26,19 @@ public class HolidayAccountsController : ControllerBase
     public ActionResult<IEnumerable<HolidayAccount>>
         GetEmployeeHolidayAccounts(Guid employeeId)
     {
+        // Employees may only view their own accounts.
+        // Accounting users may view any employee's accounts.
+        var isAccounting = User.IsInRole("Accounting");
+
+        var authenticatedEmployeeId =
+            User.FindFirst("EmployeeId")?.Value;
+
+        if (!isAccounting &&
+            authenticatedEmployeeId != employeeId.ToString())
+        {
+            return Forbid();
+        }
+
         var employeeExists = _db.Employees
             .Any(e => e.EmployeeId == employeeId);
 
@@ -41,6 +56,7 @@ public class HolidayAccountsController : ControllerBase
 
     // POST: api/holidayaccounts
     [HttpPost]
+    [Authorize(Policy = "Accounting")]
     public async Task<ActionResult<HolidayAccount>> CreateHolidayAccount(
         CreateHolidayAccountRequest request)
     {

@@ -241,6 +241,37 @@ namespace Infrastructure.Data.Migrations
                     b.ToTable("NonWorkingDays");
                 });
 
+            modelBuilder.Entity("Infrastructure.Entities.UserAccount", b =>
+                {
+                    b.Property<Guid>("UserAccountId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("UserAccountId");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("Username")
+                        .IsUnique();
+
+                    b.ToTable("UserAccounts");
+                });
+
             modelBuilder.Entity("Infrastructure.Entities.EmployeeWorkSchedule", b =>
                 {
                     b.HasOne("Infrastructure.Entities.Employee", null)
@@ -287,6 +318,15 @@ namespace Infrastructure.Data.Migrations
                     b.HasOne("Infrastructure.Entities.HolidayRequest", null)
                         .WithMany()
                         .HasForeignKey("HolidayRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Infrastructure.Entities.UserAccount", b =>
+                {
+                    b.HasOne("Infrastructure.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

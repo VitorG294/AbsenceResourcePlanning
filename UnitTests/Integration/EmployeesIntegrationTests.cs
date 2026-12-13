@@ -1,7 +1,14 @@
 ﻿
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using Api.Dtos;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 using Xunit;
 
 namespace UnitTests.Integration;
@@ -13,6 +20,60 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
     public EmployeesIntegrationTests(CustomWebApplicationFactory factory)
     {
         _client = factory.CreateClient();
+
+        var jwtOptions = factory.Services
+            .GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
+            .Get(JwtBearerDefaults.AuthenticationScheme);
+
+        var validationParameters =
+            jwtOptions.TokenValidationParameters;
+
+        var signingKey = validationParameters.IssuerSigningKey
+            ?? throw new InvalidOperationException(
+                "The API JWT signing key is not configured.");
+
+        var issuer = validationParameters.ValidIssuer
+            ?? throw new InvalidOperationException(
+                "The API JWT issuer is not configured.");
+
+        var audience = validationParameters.ValidAudience
+            ?? throw new InvalidOperationException(
+                "The API JWT audience is not configured.");
+
+        var token = CreateAccountingToken(
+            signingKey,
+            issuer,
+            audience);
+
+        _client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+    }
+
+    private static string CreateAccountingToken(
+        SecurityKey signingKey,
+        string issuer,
+        string audience)
+    {
+        var credentials = new SigningCredentials(
+            signingKey,
+            SecurityAlgorithms.HmacSha256);
+
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new(ClaimTypes.Name, "accounting-test"),
+            new(ClaimTypes.Role, "Accounting"),
+            new("EmployeeId", Guid.NewGuid().ToString())
+        };
+
+        var token = new JwtSecurityToken(
+            issuer: issuer,
+            audience: audience,
+            claims: claims,
+            expires: DateTime.UtcNow.AddMinutes(10),
+            signingCredentials: credentials);
+
+        return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
     private static async Task AssertStatusCodeAsync(
@@ -31,17 +92,14 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
     [Fact]
     public async Task GetEmployees_ReturnsOk()
     {
-        // Act
         var response = await _client.GetAsync("/api/employees");
 
-        // Assert
         await AssertStatusCodeAsync(response, HttpStatusCode.OK);
     }
 
     [Fact]
     public async Task CreateEmployee_ReturnsCreatedEmployee()
     {
-        // Arrange
         var email = $"john.{Guid.NewGuid()}@example.com";
 
         var request = new CreateEmployeeRequest
@@ -53,10 +111,10 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
             IsHourlyPaid = false
         };
 
-        // Act
-        var response = await _client.PostAsJsonAsync("/api/employees", request);
+        var response = await _client.PostAsJsonAsync(
+            "/api/employees",
+            request);
 
-        // Assert
         await AssertStatusCodeAsync(response, HttpStatusCode.Created);
 
         var employee =
@@ -71,7 +129,6 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
     [Fact]
     public async Task GetEmployee_ReturnsCreatedEmployee()
     {
-        // Arrange
         var email = $"jane.{Guid.NewGuid()}@example.com";
 
         var request = new CreateEmployeeRequest
@@ -95,11 +152,9 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
 
         Assert.NotNull(createdEmployee);
 
-        // Act
         var response = await _client.GetAsync(
             $"/api/employees/{createdEmployee.EmployeeId}");
 
-        // Assert
         await AssertStatusCodeAsync(response, HttpStatusCode.OK);
 
         var employee =
@@ -113,7 +168,6 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
     [Fact]
     public async Task CreateEmployee_WithDuplicateEmail_ReturnsConflict()
     {
-        // Arrange
         var email = $"duplicate.{Guid.NewGuid()}@example.com";
 
         var request = new CreateEmployeeRequest
@@ -132,11 +186,9 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
             firstResponse,
             HttpStatusCode.Created);
 
-        // Act
         var response =
             await _client.PostAsJsonAsync("/api/employees", request);
 
-        // Assert
         await AssertStatusCodeAsync(
             response,
             HttpStatusCode.Conflict);

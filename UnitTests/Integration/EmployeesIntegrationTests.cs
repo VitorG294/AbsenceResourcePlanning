@@ -15,6 +15,19 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
         _client = factory.CreateClient();
     }
 
+    private static async Task AssertStatusCodeAsync(
+        HttpResponseMessage response,
+        HttpStatusCode expectedStatusCode)
+    {
+        var responseBody = await response.Content.ReadAsStringAsync();
+
+        Assert.True(
+            response.StatusCode == expectedStatusCode,
+            $"Expected status code: {expectedStatusCode}\n" +
+            $"Actual status code: {response.StatusCode}\n" +
+            $"Response body: {responseBody}");
+    }
+
     [Fact]
     public async Task GetEmployees_ReturnsOk()
     {
@@ -22,7 +35,7 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
         var response = await _client.GetAsync("/api/employees");
 
         // Assert
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await AssertStatusCodeAsync(response, HttpStatusCode.OK);
     }
 
     [Fact]
@@ -44,9 +57,10 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
         var response = await _client.PostAsJsonAsync("/api/employees", request);
 
         // Assert
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        await AssertStatusCodeAsync(response, HttpStatusCode.Created);
 
-        var employee = await response.Content.ReadFromJsonAsync<EmployeeResponse>();
+        var employee =
+            await response.Content.ReadFromJsonAsync<EmployeeResponse>();
 
         Assert.NotNull(employee);
         Assert.Equal("John", employee.FirstName);
@@ -69,9 +83,12 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
             IsHourlyPaid = true
         };
 
-        var createResponse = await _client.PostAsJsonAsync("/api/employees", request);
+        var createResponse =
+            await _client.PostAsJsonAsync("/api/employees", request);
 
-        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        await AssertStatusCodeAsync(
+            createResponse,
+            HttpStatusCode.Created);
 
         var createdEmployee =
             await createResponse.Content.ReadFromJsonAsync<EmployeeResponse>();
@@ -83,9 +100,10 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
             $"/api/employees/{createdEmployee.EmployeeId}");
 
         // Assert
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await AssertStatusCodeAsync(response, HttpStatusCode.OK);
 
-        var employee = await response.Content.ReadFromJsonAsync<EmployeeResponse>();
+        var employee =
+            await response.Content.ReadFromJsonAsync<EmployeeResponse>();
 
         Assert.NotNull(employee);
         Assert.Equal(createdEmployee.EmployeeId, employee.EmployeeId);
@@ -107,14 +125,20 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
             IsHourlyPaid = false
         };
 
-        var firstResponse = await _client.PostAsJsonAsync("/api/employees", request);
+        var firstResponse =
+            await _client.PostAsJsonAsync("/api/employees", request);
 
-        Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
+        await AssertStatusCodeAsync(
+            firstResponse,
+            HttpStatusCode.Created);
 
         // Act
-        var response = await _client.PostAsJsonAsync("/api/employees", request);
+        var response =
+            await _client.PostAsJsonAsync("/api/employees", request);
 
         // Assert
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        await AssertStatusCodeAsync(
+            response,
+            HttpStatusCode.Conflict);
     }
 }

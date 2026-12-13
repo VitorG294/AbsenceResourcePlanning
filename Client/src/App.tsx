@@ -1,4 +1,3 @@
-
 import { useEffect, useState, type FormEvent } from "react";
 import { BrowserRouter, Routes, Route, NavLink } from "react-router";
 import {
@@ -36,8 +35,8 @@ function Employees() {
 
     async function loadEmployees() {
         try {
-            setError("");
             const response = await api.api.employeesList();
+            setError("");
             setEmployees(response.data);
         } catch (error) {
             console.error(error);
@@ -48,7 +47,7 @@ function Employees() {
     }
 
     useEffect(() => {
-        void loadEmployees();
+        void Promise.resolve().then(() => loadEmployees());
     }, []);
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -212,9 +211,8 @@ function HolidayAccounts() {
 
     async function loadHolidayAccounts() {
         try {
-            setError("");
-
             const employeeResponse = await api.api.employeesList();
+            setError("");
             const employeeList = employeeResponse.data;
 
             setEmployees(employeeList);
@@ -243,7 +241,7 @@ function HolidayAccounts() {
     }
 
     useEffect(() => {
-        void loadHolidayAccounts();
+        void Promise.resolve().then(() => loadHolidayAccounts());
     }, []);
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -449,13 +447,12 @@ function HolidayRequests() {
 
     async function loadData() {
         try {
-            setError("");
-
             const [employeeResponse, requestResponse] = await Promise.all([
                 api.api.employeesList(),
                 api.api.holidayRequestsList()
             ]);
 
+            setError("");
             setEmployees(employeeResponse.data);
             setRequests(requestResponse.data);
         } catch (error) {
@@ -467,7 +464,7 @@ function HolidayRequests() {
     }
 
     useEffect(() => {
-        void loadData();
+        void Promise.resolve().then(() => loadData());
     }, []);
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {

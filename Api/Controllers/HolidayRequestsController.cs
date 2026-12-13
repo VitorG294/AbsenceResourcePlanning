@@ -2,8 +2,8 @@
 using Api.Dtos;
 using Infrastructure.Data;
 using Infrastructure.Entities;
+using LinqToDB;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace Api.Controllers;
 
@@ -11,20 +11,20 @@ namespace Api.Controllers;
 [Route("api/[controller]")]
 public class HolidayRequestsController : ControllerBase
 {
-    private readonly AbsenceResourcePlanningDbContext _dbContext;
+    private readonly AbsenceResourcePlanningDataConnection _db;
 
     public HolidayRequestsController(
-        AbsenceResourcePlanningDbContext dbContext)
+        AbsenceResourcePlanningDataConnection db)
     {
-        _dbContext = dbContext;
+        _db = db;
     }
 
     // GET: api/holidayrequests
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<HolidayRequestResponse>>>
+    public ActionResult<IEnumerable<HolidayRequestResponse>>
         GetHolidayRequests()
     {
-        var requests = await _dbContext.HolidayRequests
+        var requests = _db.HolidayRequests
             .Select(r => new HolidayRequestResponse
             {
                 HolidayRequestId = r.HolidayRequestId,
@@ -38,17 +38,17 @@ public class HolidayRequestsController : ControllerBase
                 ReviewedAt = r.ReviewedAt,
                 DecisionComment = r.DecisionComment
             })
-            .ToListAsync();
+            .ToList();
 
         return Ok(requests);
     }
 
     // GET: api/holidayrequests/{id}
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<HolidayRequestResponse>>
+    public ActionResult<HolidayRequestResponse>
         GetHolidayRequest(Guid id)
     {
-        var request = await _dbContext.HolidayRequests
+        var request = _db.HolidayRequests
             .Where(r => r.HolidayRequestId == id)
             .Select(r => new HolidayRequestResponse
             {
@@ -63,7 +63,7 @@ public class HolidayRequestsController : ControllerBase
                 ReviewedAt = r.ReviewedAt,
                 DecisionComment = r.DecisionComment
             })
-            .FirstOrDefaultAsync();
+            .FirstOrDefault();
 
         if (request == null)
         {
@@ -75,10 +75,10 @@ public class HolidayRequestsController : ControllerBase
 
     // GET: api/holidayrequests/employee/{employeeId}
     [HttpGet("employee/{employeeId:guid}")]
-    public async Task<ActionResult<IEnumerable<HolidayRequestResponse>>>
+    public ActionResult<IEnumerable<HolidayRequestResponse>>
         GetEmployeeHolidayRequests(Guid employeeId)
     {
-        var requests = await _dbContext.HolidayRequests
+        var requests = _db.HolidayRequests
             .Where(r => r.EmployeeId == employeeId)
             .Select(r => new HolidayRequestResponse
             {
@@ -93,7 +93,7 @@ public class HolidayRequestsController : ControllerBase
                 ReviewedAt = r.ReviewedAt,
                 DecisionComment = r.DecisionComment
             })
-            .ToListAsync();
+            .ToList();
 
         return Ok(requests);
     }
@@ -111,8 +111,8 @@ public class HolidayRequestsController : ControllerBase
             });
         }
 
-        var employeeExists = await _dbContext.Employees
-            .AnyAsync(e => e.EmployeeId == request.EmployeeId);
+        var employeeExists = _db.Employees
+            .Any(e => e.EmployeeId == request.EmployeeId);
 
         if (!employeeExists)
         {
@@ -122,8 +122,8 @@ public class HolidayRequestsController : ControllerBase
             });
         }
 
-        var overlappingRequest = await _dbContext.HolidayRequests
-            .AnyAsync(r =>
+        var overlappingRequest = _db.HolidayRequests
+            .Any(r =>
                 r.EmployeeId == request.EmployeeId &&
                 (r.Status == HolidayRequestStatus.Pending ||
                  r.Status == HolidayRequestStatus.Approved) &&
@@ -138,8 +138,8 @@ public class HolidayRequestsController : ControllerBase
             });
         }
 
-        var accountExists = await _dbContext.HolidayAccounts
-            .AnyAsync(a =>
+        var accountExists = _db.HolidayAccounts
+            .Any(a =>
                 a.EmployeeId == request.EmployeeId &&
                 a.AccountType == request.AccountType);
 
@@ -161,9 +161,7 @@ public class HolidayRequestsController : ControllerBase
             Status = HolidayRequestStatus.Pending
         };
 
-        _dbContext.HolidayRequests.Add(holidayRequest);
-
-        await _dbContext.SaveChangesAsync();
+        await _db.InsertAsync(holidayRequest);
 
         var response = new HolidayRequestResponse
         {
@@ -204,8 +202,8 @@ public class HolidayRequestsController : ControllerBase
     [HttpPut("{id:guid}/cancel")]
     public async Task<IActionResult> CancelHolidayRequest(Guid id)
     {
-        var request = await _dbContext.HolidayRequests
-            .FirstOrDefaultAsync(r => r.HolidayRequestId == id);
+        var request = _db.HolidayRequests
+            .FirstOrDefault(r => r.HolidayRequestId == id);
 
         if (request == null)
         {
@@ -222,7 +220,7 @@ public class HolidayRequestsController : ControllerBase
         request.DecisionComment = "Cancelled by employee.";
         request.ReviewedAt = DateTimeOffset.UtcNow;
 
-        await _dbContext.SaveChangesAsync();
+        await _db.UpdateAsync(request);
 
         return NoContent();
     }
@@ -232,8 +230,8 @@ public class HolidayRequestsController : ControllerBase
         ReviewHolidayRequest review,
         HolidayRequestStatus newStatus)
     {
-        var request = await _dbContext.HolidayRequests
-            .FirstOrDefaultAsync(r => r.HolidayRequestId == id);
+        var request = _db.HolidayRequests
+            .FirstOrDefault(r => r.HolidayRequestId == id);
 
         if (request == null)
         {
@@ -246,8 +244,8 @@ public class HolidayRequestsController : ControllerBase
                 "Only pending requests can be reviewed.");
         }
 
-        var reviewerExists = await _dbContext.Employees
-            .AnyAsync(e => e.EmployeeId == review.ReviewedByEmployeeId);
+        var reviewerExists = _db.Employees
+            .Any(e => e.EmployeeId == review.ReviewedByEmployeeId);
 
         if (!reviewerExists)
         {
@@ -255,10 +253,13 @@ public class HolidayRequestsController : ControllerBase
                 "The reviewing employee does not exist.");
         }
 
+        HolidayAccount? account = null;
+        var workingDays = new List<(DateOnly Date, decimal Hours)>();
+
         if (newStatus == HolidayRequestStatus.Approved)
         {
-            var account = await _dbContext.HolidayAccounts
-                .FirstOrDefaultAsync(a =>
+            account = _db.HolidayAccounts
+                .FirstOrDefault(a =>
                     a.EmployeeId == request.EmployeeId &&
                     a.AccountType == request.AccountType);
 
@@ -275,22 +276,20 @@ public class HolidayRequestsController : ControllerBase
                     "The requested dates are outside the account usage period.");
             }
 
-            var schedules = await _dbContext.EmployeeWorkSchedules
+            var schedules = _db.EmployeeWorkSchedules
                 .Where(s =>
                     s.EmployeeId == request.EmployeeId &&
                     s.EffectiveFrom <= request.EndDate &&
                     (s.EffectiveUntil == null ||
                      s.EffectiveUntil >= request.StartDate))
-                .ToListAsync();
+                .ToList();
 
-            var nonWorkingDates = await _dbContext.NonWorkingDays
+            var nonWorkingDates = _db.NonWorkingDays
                 .Where(d =>
                     d.Date >= request.StartDate &&
                     d.Date <= request.EndDate)
                 .Select(d => d.Date)
-                .ToListAsync();
-
-            var workingDays = new List<(DateOnly Date, decimal Hours)>();
+                .ToList();
 
             for (var date = request.StartDate;
                  date <= request.EndDate;
@@ -339,12 +338,22 @@ public class HolidayRequestsController : ControllerBase
                 return new BadRequestObjectResult(
                     "The employee does not have enough holiday balance.");
             }
+        }
+
+        // Save all review changes in one database transaction.
+        using var transaction = _db.BeginTransaction();
+
+        if (newStatus == HolidayRequestStatus.Approved && account != null)
+        {
+            var daysToDeduct = workingDays.Count;
 
             account.Balance -= daysToDeduct;
 
+            await _db.UpdateAsync(account);
+
             foreach (var workingDay in workingDays)
             {
-                _dbContext.HolidayRequestDays.Add(new HolidayRequestDay
+                await _db.InsertAsync(new HolidayRequestDay
                 {
                     HolidayRequestId = request.HolidayRequestId,
                     Date = workingDay.Date,
@@ -353,15 +362,14 @@ public class HolidayRequestsController : ControllerBase
                 });
             }
 
-            _dbContext.HolidayAccountTransactions.Add(
-                new HolidayAccountTransaction
-                {
-                    HolidayAccountId = account.HolidayAccountId,
-                    TransactionType = HolidayTransactionType.HolidayTaken,
-                    Amount = -daysToDeduct,
-                    TransactionDate = DateOnly.FromDateTime(DateTime.UtcNow),
-                    Description = $"Holiday request {request.HolidayRequestId} approved."
-                });
+            await _db.InsertAsync(new HolidayAccountTransaction
+            {
+                HolidayAccountId = account.HolidayAccountId,
+                TransactionType = HolidayTransactionType.HolidayTaken,
+                Amount = -daysToDeduct,
+                TransactionDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                Description = $"Holiday request {request.HolidayRequestId} approved."
+            });
         }
 
         request.Status = newStatus;
@@ -369,7 +377,9 @@ public class HolidayRequestsController : ControllerBase
         request.ReviewedAt = DateTimeOffset.UtcNow;
         request.DecisionComment = review.DecisionComment;
 
-        await _dbContext.SaveChangesAsync();
+        await _db.UpdateAsync(request);
+
+        transaction.Commit();
 
         return new NoContentResult();
     }

@@ -29,11 +29,13 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
     public async Task CreateEmployee_ReturnsCreatedEmployee()
     {
         // Arrange
+        var email = $"john.{Guid.NewGuid()}@example.com";
+
         var request = new CreateEmployeeRequest
         {
             FirstName = "John",
             LastName = "Smith",
-            Email = "john.integration@example.com",
+            Email = email,
             EmploymentStartDate = new DateOnly(2026, 1, 1),
             IsHourlyPaid = false
         };
@@ -49,23 +51,27 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
         Assert.NotNull(employee);
         Assert.Equal("John", employee.FirstName);
         Assert.Equal("Smith", employee.LastName);
-        Assert.Equal("john.integration@example.com", employee.Email);
+        Assert.Equal(email, employee.Email);
     }
 
     [Fact]
     public async Task GetEmployee_ReturnsCreatedEmployee()
     {
         // Arrange
+        var email = $"jane.{Guid.NewGuid()}@example.com";
+
         var request = new CreateEmployeeRequest
         {
             FirstName = "Jane",
             LastName = "Doe",
-            Email = "jane.integration@example.com",
+            Email = email,
             EmploymentStartDate = new DateOnly(2026, 1, 1),
             IsHourlyPaid = true
         };
 
         var createResponse = await _client.PostAsJsonAsync("/api/employees", request);
+
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
 
         var createdEmployee =
             await createResponse.Content.ReadFromJsonAsync<EmployeeResponse>();
@@ -90,16 +96,20 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
     public async Task CreateEmployee_WithDuplicateEmail_ReturnsConflict()
     {
         // Arrange
+        var email = $"duplicate.{Guid.NewGuid()}@example.com";
+
         var request = new CreateEmployeeRequest
         {
             FirstName = "John",
             LastName = "Smith",
-            Email = "duplicate.integration@example.com",
+            Email = email,
             EmploymentStartDate = new DateOnly(2026, 1, 1),
             IsHourlyPaid = false
         };
 
-        await _client.PostAsJsonAsync("/api/employees", request);
+        var firstResponse = await _client.PostAsJsonAsync("/api/employees", request);
+
+        Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
 
         // Act
         var response = await _client.PostAsJsonAsync("/api/employees", request);

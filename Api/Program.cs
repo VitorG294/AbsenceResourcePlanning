@@ -1,12 +1,32 @@
+
 using Infrastructure.Data;
+using LinqToDB;
+using LinqToDB.Data;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Register the database context.
+var connectionString =
+    builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException(
+        "Database connection string is missing.");
+
+// Keep EF Core temporarily for the existing integration-test setup.
 builder.Services.AddDbContext<AbsenceResourcePlanningDbContext>(options =>
-    options.UseSqlServer(
-        builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseSqlServer(connectionString));
+
+// Configure Linq2db mapping.
+var mappingSchema =
+    AbsenceResourcePlanningDataConnection.CreateMappingSchema();
+
+// Configure Linq2db SQL Server connection.
+var dataOptions = new DataOptions()
+    .UseSqlServer(connectionString)
+    .UseMappingSchema(mappingSchema);
+
+// Register a Linq2db connection for each request.
+builder.Services.AddScoped<AbsenceResourcePlanningDataConnection>(
+    _ => new AbsenceResourcePlanningDataConnection(dataOptions));
 
 // Register controllers.
 builder.Services.AddControllers();
@@ -41,15 +61,16 @@ app.UseCors("AllowReactApp");
 // Map controller endpoints.
 app.MapControllers();
 
-// Test the database connection.
-app.MapGet("/database-test", async (
-        AbsenceResourcePlanningDbContext dbContext) =>
+// Test the database connection using Linq2db.
+app.MapGet("/database-test", (
+        AbsenceResourcePlanningDataConnection db) =>
     {
-        var canConnect = await dbContext.Database.CanConnectAsync();
+        var employeeCount = db.Employees.Count();
 
         return Results.Ok(new
         {
-            DatabaseConnected = canConnect
+            DatabaseConnected = true,
+            EmployeeCount = employeeCount
         });
     })
     .WithName("DatabaseTest");

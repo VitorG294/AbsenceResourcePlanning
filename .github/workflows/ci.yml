@@ -48,6 +48,25 @@ jobs:
           dotnet tool install --global dotnet-ef --version 10.0.15
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
+      - name: Prepare integration test database
+        run: |
+          for attempt in {1..30}; do
+            if dotnet ef database update \
+              --project Infrastructure \
+              --startup-project Api \
+              --connection "Server=localhost,1433;Database=AbsenceResourcePlanningTests;User Id=sa;Password=GitHubActions!2026Strong;Encrypt=False;TrustServerCertificate=True;"; then
+              break
+            fi
+
+            if [ "$attempt" -eq 30 ]; then
+              echo "Test database migration failed after 30 attempts."
+              exit 1
+            fi
+
+            echo "Waiting for SQL Server..."
+            sleep 5
+          done
+
       - name: Restore and test .NET projects
         run: dotnet test
 

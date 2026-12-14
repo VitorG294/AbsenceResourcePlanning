@@ -6,6 +6,8 @@ public class HolidayRequestDay
 
     public Guid HolidayRequestId { get; set; }
 
+    public Guid? HolidayAccountId { get; set; }
+
     public DateOnly Date { get; set; }
 
     public decimal DaysDeducted { get; set; }

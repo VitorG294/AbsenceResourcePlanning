@@ -15,4 +15,15 @@ public class Employee
     public DateOnly? EmploymentEndDate { get; set; }
 
     public bool IsHourlyPaid { get; set; }
+
+    public EmploymentEndReason? EmploymentEndReason { get; set; }
+}
+
+public enum EmploymentEndReason
+{
+    Resignation,
+    Dismissal,
+    Retirement,
+    LeavingLabourMarket,
+    Death
 }

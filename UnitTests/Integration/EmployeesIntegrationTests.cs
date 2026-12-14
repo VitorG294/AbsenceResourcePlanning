@@ -107,6 +107,8 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
             FirstName = "John",
             LastName = "Smith",
             Email = email,
+            Username = $"john.{Guid.NewGuid():N}",
+            Password = "EmployeePassword2026!",
             EmploymentStartDate = new DateOnly(2026, 1, 1),
             IsHourlyPaid = false
         };
@@ -127,6 +129,65 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
     }
 
     [Fact]
+    public async Task CreateEmployee_WithCredentials_AllowsEmployeeLogin()
+    {
+        var username = $"employee.{Guid.NewGuid():N}";
+        var request = new CreateEmployeeRequest
+        {
+            FirstName = "Employee",
+            LastName = "Login",
+            Email = $"{username}@example.com",
+            Username = username,
+            Password = "EmployeePassword2026!",
+            EmploymentStartDate = new DateOnly(2026, 1, 1)
+        };
+
+        var createResponse = await _client.PostAsJsonAsync(
+            "/api/employees",
+            request);
+
+        await AssertStatusCodeAsync(createResponse, HttpStatusCode.Created);
+
+        var employee =
+            await createResponse.Content.ReadFromJsonAsync<EmployeeResponse>();
+        Assert.NotNull(employee);
+
+        var loginResponse = await _client.PostAsJsonAsync(
+            "/api/auth/login",
+            new
+            {
+                username,
+                password = request.Password
+            });
+
+        await AssertStatusCodeAsync(loginResponse, HttpStatusCode.OK);
+
+        var login = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(login);
+        Assert.Equal(employee.EmployeeId, login.EmployeeId);
+        Assert.Equal("Employee", login.Role);
+    }
+
+    [Fact]
+    public async Task CreateEmployee_WithOnlyOneCredential_ReturnsBadRequest()
+    {
+        var request = new CreateEmployeeRequest
+        {
+            FirstName = "Employee",
+            LastName = "Incomplete",
+            Email = $"incomplete.{Guid.NewGuid():N}@example.com",
+            Username = $"employee.{Guid.NewGuid():N}",
+            EmploymentStartDate = new DateOnly(2026, 1, 1)
+        };
+
+        var response = await _client.PostAsJsonAsync(
+            "/api/employees",
+            request);
+
+        await AssertStatusCodeAsync(response, HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task GetEmployee_ReturnsCreatedEmployee()
     {
         var email = $"jane.{Guid.NewGuid()}@example.com";
@@ -136,6 +197,8 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
             FirstName = "Jane",
             LastName = "Doe",
             Email = email,
+            Username = $"jane.{Guid.NewGuid():N}",
+            Password = "EmployeePassword2026!",
             EmploymentStartDate = new DateOnly(2026, 1, 1),
             IsHourlyPaid = true
         };
@@ -175,6 +238,8 @@ public class EmployeesIntegrationTests : IClassFixture<CustomWebApplicationFacto
             FirstName = "John",
             LastName = "Smith",
             Email = email,
+            Username = $"duplicate.{Guid.NewGuid():N}",
+            Password = "EmployeePassword2026!",
             EmploymentStartDate = new DateOnly(2026, 1, 1),
             IsHourlyPaid = false
         };

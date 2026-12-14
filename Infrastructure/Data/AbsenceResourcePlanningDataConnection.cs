@@ -21,6 +21,12 @@ public class AbsenceResourcePlanningDataConnection : DataConnection
     public ITable<HolidayRequestDay> HolidayRequestDays => this.GetTable<HolidayRequestDay>();
     public ITable<NonWorkingDay> NonWorkingDays => this.GetTable<NonWorkingDay>();
     public ITable<UserAccount> UserAccounts => this.GetTable<UserAccount>();
+    public ITable<SalaryHistory> SalaryHistories => this.GetTable<SalaryHistory>();
+    public ITable<HolidayRuleParameter> HolidayRuleParameters => this.GetTable<HolidayRuleParameter>();
+    public ITable<HolidayRulePreset> HolidayRulePresets => this.GetTable<HolidayRulePreset>();
+    public ITable<HolidayTransferAgreement> HolidayTransferAgreements => this.GetTable<HolidayTransferAgreement>();
+    public ITable<HolidayObstacle> HolidayObstacles => this.GetTable<HolidayObstacle>();
+    public ITable<HolidayPayout> HolidayPayouts => this.GetTable<HolidayPayout>();
 
     public static MappingSchema CreateMappingSchema()
     {
@@ -35,6 +41,12 @@ public class AbsenceResourcePlanningDataConnection : DataConnection
         builder.Entity<HolidayRequestDay>().HasTableName("HolidayRequestDays").HasSchemaName("dbo").HasPrimaryKey(d => d.HolidayRequestDayId);
         builder.Entity<NonWorkingDay>().HasTableName("NonWorkingDays").HasSchemaName("dbo").HasPrimaryKey(d => d.NonWorkingDayId);
         builder.Entity<UserAccount>().HasTableName("UserAccounts").HasSchemaName("dbo").HasPrimaryKey(u => u.UserAccountId);
+        builder.Entity<SalaryHistory>().HasTableName("SalaryHistories").HasSchemaName("dbo").HasPrimaryKey(s => s.SalaryHistoryId);
+        builder.Entity<HolidayRuleParameter>().HasTableName("HolidayRuleParameters").HasSchemaName("dbo").HasPrimaryKey(p => p.HolidayRuleParameterId);
+        builder.Entity<HolidayRulePreset>().HasTableName("HolidayRulePresets").HasSchemaName("dbo").HasPrimaryKey(p => p.HolidayRulePresetId);
+        builder.Entity<HolidayTransferAgreement>().HasTableName("HolidayTransferAgreements").HasSchemaName("dbo").HasPrimaryKey(a => a.HolidayTransferAgreementId);
+        builder.Entity<HolidayObstacle>().HasTableName("HolidayObstacles").HasSchemaName("dbo").HasPrimaryKey(o => o.HolidayObstacleId);
+        builder.Entity<HolidayPayout>().HasTableName("HolidayPayouts").HasSchemaName("dbo").HasPrimaryKey(p => p.HolidayPayoutId);
 
         builder.Build();
         return mappingSchema;

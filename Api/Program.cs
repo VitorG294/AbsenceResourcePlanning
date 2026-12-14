@@ -1,9 +1,11 @@
 
 using System.Text;
+using Api;
 using Infrastructure.Data;
 using Infrastructure.Entities;
 using LinqToDB;
 using LinqToDB.Data;
+using LinqToDB.DataProvider.SQLite;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -41,7 +43,16 @@ var signingKey = new SymmetricSecurityKey(
 
 // Keep EF Core temporarily for the existing integration-test setup.
 builder.Services.AddDbContext<AbsenceResourcePlanningDbContext>(options =>
-    options.UseSqlServer(connectionString));
+{
+    if (connectionString.StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase))
+    {
+        options.UseSqlite(connectionString);
+    }
+    else
+    {
+        options.UseSqlServer(connectionString);
+    }
+});
 
 // Configure Linq2db mapping.
 var mappingSchema =
@@ -49,8 +60,13 @@ var mappingSchema =
 
 // Configure Linq2db SQL Server connection.
 var dataOptions = new DataOptions()
-    .UseSqlServer(connectionString)
     .UseMappingSchema(mappingSchema);
+
+dataOptions = connectionString.StartsWith(
+        "Data Source=",
+        StringComparison.OrdinalIgnoreCase)
+    ? dataOptions.UseSQLite(connectionString)
+    : dataOptions.UseSqlServer(connectionString);
 
 // Register a Linq2db connection for each request.
 builder.Services.AddScoped<AbsenceResourcePlanningDataConnection>(
@@ -102,7 +118,13 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowReactApp", policy =>
     {
-        policy.WithOrigins("http://localhost:5173")
+        var origins = builder.Configuration
+            .GetSection("Cors:AllowedOrigins")
+            .Get<string[]>();
+
+        policy.WithOrigins(origins is { Length: > 0 }
+                ? origins
+                : ["http://localhost:5173"])
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
@@ -111,7 +133,160 @@ builder.Services.AddCors(options =>
 // Add OpenAPI support.
 builder.Services.AddOpenApi();
 
+builder.Services.AddHostedService<HolidayProcessingHostedService>();
+
 var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var dbContext = scope.ServiceProvider
+        .GetRequiredService<AbsenceResourcePlanningDbContext>();
+
+    if (dbContext.Database.IsSqlServer())
+    {
+        dbContext.Database.Migrate();
+    }
+    else
+    {
+        dbContext.Database.EnsureCreated();
+    }
+
+    if (!dbContext.HolidayRulePresets.Any())
+    {
+        dbContext.HolidayRulePresets.AddRange(
+            new HolidayRulePreset
+            {
+                Name = "Ferieloven (minimum)",
+                Description = "Five weeks under the Holiday Act.",
+                IsActive = false
+            },
+            new HolidayRulePreset
+            {
+                Name = "Ferieloven + 6. ferieuge (KL 05.11 model)",
+                Description = "Business Esbjerg five-week plus sixth-week model.",
+                IsActive = true
+            },
+            new HolidayRulePreset
+            {
+                Name = "Ferieloven + feriefridage",
+                Description = "Holiday Act with collective-agreement extra days.",
+                IsActive = false
+            },
+            new HolidayRulePreset
+            {
+                Name = "Hourly-paid staff",
+                Description = "Percentage holiday pay instead of paid time off.",
+                IsActive = false
+            });
+
+        dbContext.SaveChanges();
+    }
+
+    if (!dbContext.HolidayRuleParameters.Any())
+    {
+        dbContext.HolidayRuleParameters.AddRange(
+            new HolidayRuleParameter
+            {
+                Key = "weeks_1_5_days_per_month",
+                DecimalValue = 2.08m,
+                EffectiveFrom = new DateOnly(2020, 9, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "week_6_hours_per_month",
+                DecimalValue = 3.083m,
+                EffectiveFrom = new DateOnly(2020, 1, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "week_6_enabled",
+                DecimalValue = 1m,
+                EffectiveFrom = new DateOnly(2020, 1, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "full_time_hours_per_week",
+                DecimalValue = 37m,
+                EffectiveFrom = new DateOnly(2020, 1, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "holiday_supplement_base_percent",
+                DecimalValue = 1m,
+                EffectiveFrom = new DateOnly(2020, 1, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "holiday_supplement_raised_percent",
+                DecimalValue = 0.95m,
+                EffectiveFrom = new DateOnly(2020, 9, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "holiday_supplement_raised_percent",
+                DecimalValue = 1.48m,
+                EffectiveFrom = new DateOnly(2024, 5, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "weeks_1_5_payout_percent",
+                DecimalValue = 12.5m,
+                EffectiveFrom = new DateOnly(2020, 9, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "week_6_payout_percent",
+                DecimalValue = 2.5m,
+                EffectiveFrom = new DateOnly(2020, 1, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "main_holiday_working_days",
+                DecimalValue = 15m,
+                EffectiveFrom = new DateOnly(2020, 9, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "main_holiday_notice_months",
+                DecimalValue = 3m,
+                EffectiveFrom = new DateOnly(2020, 9, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "other_holiday_notice_months",
+                DecimalValue = 1m,
+                EffectiveFrom = new DateOnly(2020, 9, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "weeks_1_5_transfer_deadline_month",
+                DecimalValue = 12m,
+                EffectiveFrom = new DateOnly(2020, 9, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "weeks_1_5_transfer_deadline_day",
+                DecimalValue = 31m,
+                EffectiveFrom = new DateOnly(2020, 9, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "week_6_transfer_deadline_month",
+                DecimalValue = 9m,
+                EffectiveFrom = new DateOnly(2020, 9, 1)
+            },
+            new HolidayRuleParameter
+            {
+                Key = "week_6_transfer_deadline_day",
+                DecimalValue = 30m,
+                EffectiveFrom = new DateOnly(2020, 9, 1)
+            });
+
+        dbContext.SaveChanges();
+    }
+
+    SeedDanishPublicHolidays(dbContext);
+}
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -146,5 +321,80 @@ app.MapGet("/database-test", (
     .WithName("DatabaseTest");
 
 app.Run();
+
+static void SeedDanishPublicHolidays(
+    AbsenceResourcePlanningDbContext dbContext)
+{
+    var firstYear = DateTime.UtcNow.Year - 1;
+
+    for (var year = firstYear; year <= firstYear + 3; year++)
+    {
+        var easter = CalculateEasterSunday(year);
+        var dates = new[]
+        {
+            new { Date = new DateOnly(year, 1, 1), Name = "Nytårsdag" },
+            new { Date = easter.AddDays(-3), Name = "Skærtorsdag" },
+            new { Date = easter.AddDays(-2), Name = "Langfredag" },
+            new { Date = easter, Name = "Påskedag" },
+            new { Date = easter.AddDays(1), Name = "2. påskedag" },
+            new { Date = easter.AddDays(39), Name = "Kristi himmelfartsdag" },
+            new { Date = easter.AddDays(49), Name = "Pinsedag" },
+            new { Date = easter.AddDays(50), Name = "2. pinsedag" },
+            new { Date = new DateOnly(year, 12, 24), Name = "Juleaftensdag" },
+            new { Date = new DateOnly(year, 12, 25), Name = "Juledag" },
+            new { Date = new DateOnly(year, 12, 26), Name = "2. juledag" },
+            new { Date = new DateOnly(year, 12, 31), Name = "Nytårsaften" }
+        };
+
+        if (year < 2024)
+        {
+            dates = dates
+                .Append(new
+                {
+                    Date = easter.AddDays(26),
+                    Name = "Store bededag"
+                })
+                .ToArray();
+        }
+
+        foreach (var holiday in dates)
+        {
+            if (!dbContext.NonWorkingDays.Any(d => d.Date == holiday.Date))
+            {
+                dbContext.NonWorkingDays.Add(new NonWorkingDay
+                {
+                    Date = holiday.Date,
+                    Name = holiday.Name,
+                    Type = new DateOnly(year, 12, 24) == holiday.Date ||
+                           new DateOnly(year, 12, 31) == holiday.Date
+                        ? NonWorkingDayType.CompanyDay
+                        : NonWorkingDayType.PublicHoliday
+                });
+            }
+        }
+    }
+
+    dbContext.SaveChanges();
+}
+
+static DateOnly CalculateEasterSunday(int year)
+{
+    var a = year % 19;
+    var b = year / 100;
+    var c = year % 100;
+    var d = b / 4;
+    var e = b % 4;
+    var f = (b + 8) / 25;
+    var g = (b - f + 1) / 3;
+    var h = (19 * a + b - d - g + 15) % 30;
+    var i = c / 4;
+    var k = c % 4;
+    var l = (32 + 2 * e + 2 * i - h - k) % 7;
+    var m = (a + 11 * h + 22 * l) / 451;
+    var month = (h + l - 7 * m + 114) / 31;
+    var day = ((h + l - 7 * m + 114) % 31) + 1;
+
+    return new DateOnly(year, month, day);
+}
 
 public partial class Program { }

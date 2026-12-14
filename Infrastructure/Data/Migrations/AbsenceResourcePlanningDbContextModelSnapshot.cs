@@ -35,6 +35,9 @@ namespace Infrastructure.Data.Migrations
                     b.Property<DateOnly?>("EmploymentEndDate")
                         .HasColumnType("date");
 
+                    b.Property<int?>("EmploymentEndReason")
+                        .HasColumnType("int");
+
                     b.Property<DateOnly>("EmploymentStartDate")
                         .HasColumnType("date");
 
@@ -99,6 +102,10 @@ namespace Infrastructure.Data.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
 
+                    b.Property<decimal>("EarnedInCurrentPeriod")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
                     b.Property<DateOnly>("EarningPeriodEnd")
                         .HasColumnType("date");
 
@@ -108,6 +115,22 @@ namespace Infrastructure.Data.Migrations
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<decimal>("LiabilityDkk")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TakenInCurrentPeriod")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<decimal>("TransferredIn")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<decimal>("TransferredInUsed")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
                     b.Property<DateOnly>("UsagePeriodEnd")
                         .HasColumnType("date");
 
@@ -116,7 +139,8 @@ namespace Infrastructure.Data.Migrations
 
                     b.HasKey("HolidayAccountId");
 
-                    b.HasIndex("EmployeeId");
+                    b.HasIndex("EmployeeId", "AccountType", "EarningPeriodStart")
+                        .IsUnique();
 
                     b.ToTable("HolidayAccounts");
                 });
@@ -149,6 +173,103 @@ namespace Infrastructure.Data.Migrations
                     b.HasIndex("HolidayAccountId");
 
                     b.ToTable("HolidayAccountTransactions");
+                });
+
+            modelBuilder.Entity("Infrastructure.Entities.HolidayObstacle", b =>
+                {
+                    b.Property<Guid>("HolidayObstacleId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("DocumentationProvided")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("DocumentationRequired")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("EndDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("HolidayRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<decimal>("ReplacementDaysPreserved")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<decimal>("ReplacementHoursPreserved")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.HasKey("HolidayObstacleId");
+
+                    b.ToTable("HolidayObstacles");
+                });
+
+            modelBuilder.Entity("Infrastructure.Entities.HolidayPayout", b =>
+                {
+                    b.Property<Guid>("HolidayPayoutId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AccountType")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("AmountDkk")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("BalanceAtTrigger")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<int>("Destination")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("HolidayAccountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateOnly?>("PaidDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("PercentageUsed")
+                        .HasPrecision(10, 4)
+                        .HasColumnType("decimal(10,4)");
+
+                    b.Property<bool>("ReportedToFeriepengeInfo")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Trigger")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("TriggerDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("HolidayPayoutId");
+
+                    b.ToTable("HolidayPayouts");
                 });
 
             modelBuilder.Entity("Infrastructure.Entities.HolidayRequest", b =>
@@ -206,6 +327,9 @@ namespace Infrastructure.Data.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
 
+                    b.Property<Guid?>("HolidayAccountId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("HolidayRequestId")
                         .HasColumnType("uniqueidentifier");
 
@@ -215,9 +339,96 @@ namespace Infrastructure.Data.Migrations
 
                     b.HasKey("HolidayRequestDayId");
 
+                    b.HasIndex("HolidayAccountId");
+
                     b.HasIndex("HolidayRequestId");
 
                     b.ToTable("HolidayRequestDays");
+                });
+
+            modelBuilder.Entity("Infrastructure.Entities.HolidayRuleParameter", b =>
+                {
+                    b.Property<Guid>("HolidayRuleParameterId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("DecimalValue")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("TextValue")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("HolidayRuleParameterId");
+
+                    b.ToTable("HolidayRuleParameters");
+                });
+
+            modelBuilder.Entity("Infrastructure.Entities.HolidayRulePreset", b =>
+                {
+                    b.Property<Guid>("HolidayRulePresetId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("HolidayRulePresetId");
+
+                    b.ToTable("HolidayRulePresets");
+                });
+
+            modelBuilder.Entity("Infrastructure.Entities.HolidayTransferAgreement", b =>
+                {
+                    b.Property<Guid>("HolidayTransferAgreementId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AccountType")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("AgreementDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("DocumentReference")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("FromPeriodEnd")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("SettledAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<decimal>("TransferredAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<decimal>("UsedAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.HasKey("HolidayTransferAgreementId");
+
+                    b.ToTable("HolidayTransferAgreements");
                 });
 
             modelBuilder.Entity("Infrastructure.Entities.NonWorkingDay", b =>
@@ -239,6 +450,34 @@ namespace Infrastructure.Data.Migrations
                     b.HasKey("NonWorkingDayId");
 
                     b.ToTable("NonWorkingDays");
+                });
+
+            modelBuilder.Entity("Infrastructure.Entities.SalaryHistory", b =>
+                {
+                    b.Property<Guid>("SalaryHistoryId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("EffectiveUntil")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("HolidayQualifyingSalary")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MonthlySalary")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("SalaryHistoryId");
+
+                    b.ToTable("SalaryHistories");
                 });
 
             modelBuilder.Entity("Infrastructure.Entities.UserAccount", b =>
@@ -315,6 +554,11 @@ namespace Infrastructure.Data.Migrations
 
             modelBuilder.Entity("Infrastructure.Entities.HolidayRequestDay", b =>
                 {
+                    b.HasOne("Infrastructure.Entities.HolidayAccount", null)
+                        .WithMany()
+                        .HasForeignKey("HolidayAccountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Infrastructure.Entities.HolidayRequest", null)
                         .WithMany()
                         .HasForeignKey("HolidayRequestId")

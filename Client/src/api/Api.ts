@@ -26,11 +26,14 @@ export interface CreateEmployeeRequest {
    * @maxLength 255
    */
   email: string;
+  username: string;
+  password: string;
   /** @format date */
   employmentStartDate?: string;
   /** @format date */
   employmentEndDate?: null | string;
   isHourlyPaid?: boolean;
+  employmentEndReason?: null | number;
 }
 
 export interface CreateHolidayAccountRequest {
@@ -75,6 +78,7 @@ export interface EmployeeResponse {
   /** @format date */
   employmentEndDate?: null | string;
   isHourlyPaid?: boolean;
+  employmentEndReason?: null | number;
 }
 
 export interface HolidayAccount {

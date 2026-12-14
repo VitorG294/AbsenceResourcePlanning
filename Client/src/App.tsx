@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/exhaustive-deps */
 import { useEffect, useState, type FormEvent } from "react";
 import { BrowserRouter, Routes, Route, NavLink } from "react-router";
 import {
@@ -23,7 +24,7 @@ type AuthSession = LoginResponse;
 const SESSION_STORAGE_KEY = "absence-resource-planning-session";
 
 const api = new Api<string>({
-    baseUrl: "http://localhost:5091",
+    baseUrl: import.meta.env.VITE_API_URL || "http://localhost:5091",
     baseApiParams: {
         secure: true
     },
@@ -150,11 +151,460 @@ function Login({ onLogin }: { onLogin: (session: AuthSession) => void }) {
     );
 }
 
-function Dashboard() {
+function Dashboard({ session }: { session: AuthSession }) {
+    const [liability, setLiability] = useState<{
+        totalLiabilityDkk?: number;
+        employees?: unknown[];
+    } | null>(null);
+
+    useEffect(() => {
+        if (session.role !== "Accounting") {
+            return;
+        }
+
+        void api.request<{ totalLiabilityDkk?: number; employees?: unknown[] }, unknown>({
+            secure: true,
+            path: "/api/holiday-administration/liability/company",
+            format: "json"
+        }).then((response) => setLiability(response.data))
+          .catch(() => setLiability(null));
+    }, [session.role]);
+
     return (
         <div>
             <h1>Dashboard</h1>
             <p>Welcome to the Absence Resource Planning System.</p>
+            {session.role === "Accounting" && (
+                <section className="employee-list">
+                    <h2>Company holiday liability</h2>
+                    {liability
+                        ? `${Number(liability.totalLiabilityDkk ?? 0).toLocaleString("da-DK")} DKK`
+                        : "Liability is calculated from salary history and remaining balances."}
+                </section>
+            )}
+        </div>
+    );
+}
+
+function Administration() {
+    const [employees, setEmployees] = useState<EmployeeResponse[]>([]);
+    const [employeeAccounts, setEmployeeAccounts] = useState<HolidayAccount[]>([]);
+    const [payouts, setPayouts] = useState<Array<Record<string, unknown>>>([]);
+    const [rulePresets, setRulePresets] = useState<Array<{
+        name: string;
+        description: string;
+        isActive: boolean;
+    }>>([]);
+    const [message, setMessage] = useState("");
+    const [error, setError] = useState("");
+
+    const [employeeId, setEmployeeId] = useState("");
+    const [month, setMonth] = useState(
+        new Date().toISOString().slice(0, 7)
+    );
+    const [salaryFrom, setSalaryFrom] = useState("");
+    const [monthlySalary, setMonthlySalary] = useState("");
+    const [qualifyingSalary, setQualifyingSalary] = useState("");
+    const [ruleKey, setRuleKey] = useState("week_6_enabled");
+    const [ruleValue, setRuleValue] = useState("1");
+    const [ruleFrom, setRuleFrom] = useState("");
+    const [presetName, setPresetName] = useState("");
+    const [presetFrom, setPresetFrom] = useState(
+        new Date().toISOString().slice(0, 10)
+    );
+    const [weekday, setWeekday] = useState("1");
+    const [workingHours, setWorkingHours] = useState("7.5");
+    const [scheduleFrom, setScheduleFrom] = useState("");
+    const [nonWorkingDate, setNonWorkingDate] = useState("");
+    const [nonWorkingName, setNonWorkingName] = useState("");
+    const [nonWorkingType, setNonWorkingType] = useState("0");
+    const [transferAccount, setTransferAccount] = useState("0");
+    const [transferAmount, setTransferAmount] = useState("");
+    const [transferDate, setTransferDate] = useState("");
+    const [transferFromPeriodEnd, setTransferFromPeriodEnd] = useState("");
+    const [transferReference, setTransferReference] = useState("");
+    const [payoutAccount, setPayoutAccount] = useState("0");
+    const [payoutAccountId, setPayoutAccountId] = useState("");
+    const [payoutTrigger, setPayoutTrigger] = useState("0");
+    const [payoutDate, setPayoutDate] = useState("");
+    const [obstacleType, setObstacleType] = useState("0");
+    const [obstacleStart, setObstacleStart] = useState("");
+    const [obstacleEnd, setObstacleEnd] = useState("");
+    const [obstacleReason, setObstacleReason] = useState("");
+    const [documentationRequired, setDocumentationRequired] =
+        useState(true);
+    const [documentationProvided, setDocumentationProvided] =
+        useState(false);
+
+    useEffect(() => {
+        void Promise.all([
+            api.api.employeesList(),
+            api.request<Array<Record<string, unknown>>, unknown>({
+                secure: true,
+                path: "/api/holiday-payouts",
+                format: "json"
+            }),
+            api.request<typeof rulePresets, unknown>({
+                secure: true,
+                path: "/api/rules/presets",
+                format: "json"
+            })
+        ]).then(([employeeResponse, payoutResponse, presetResponse]) => {
+            setEmployees(employeeResponse.data);
+            setPayouts(payoutResponse.data);
+            setRulePresets(presetResponse.data);
+            setPresetName(
+                presetResponse.data.find((preset) => preset.isActive)?.name ??
+                presetResponse.data[0]?.name ??
+                ""
+            );
+        }).catch(() => setError("Could not load administration data."));
+    }, []);
+
+    useEffect(() => {
+        if (!employeeId) {
+            return;
+        }
+
+        let cancelled = false;
+        void api.api.holidayAccountsEmployeeDetail(employeeId)
+            .then((response) => {
+                if (cancelled) {
+                    return;
+                }
+                setEmployeeAccounts(response.data);
+                setPayoutAccountId("");
+            })
+            .catch((requestError) => {
+                if (cancelled) {
+                    return;
+                }
+                console.error(requestError);
+                setError("Could not load the employee's holiday accounts.");
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [employeeId]);
+
+    async function run(path: string, body?: unknown) {
+        setError("");
+        setMessage("");
+        try {
+            await api.request({
+                secure: true,
+                path,
+                method: body ? "POST" : "GET",
+                body,
+                format: "json"
+            });
+            setMessage("The operation completed successfully.");
+        } catch (requestError) {
+            console.error(requestError);
+            setError("The operation could not be completed.");
+        }
+    }
+
+    async function runAccrual(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        await run(
+            `/api/holiday-administration/accrual/${employeeId}?month=${month}-01`
+        );
+    }
+
+    async function runLiability() {
+        await run(`/api/holiday-administration/liability/${employeeId}`);
+    }
+
+    async function settleEmployee() {
+        await run(`/api/holiday-payouts/settle/${employeeId}`);
+    }
+
+    async function saveSalary(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        await run("/api/salary", {
+            employeeId,
+            effectiveFrom: salaryFrom,
+            monthlySalary: Number(monthlySalary),
+            holidayQualifyingSalary: Number(qualifyingSalary)
+        });
+    }
+
+    async function saveRule(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        await run("/api/rules", {
+            key: ruleKey,
+            decimalValue: Number(ruleValue),
+            effectiveFrom: ruleFrom
+        });
+    }
+
+    async function applyRulePreset(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        setError("");
+        setMessage("");
+        try {
+            await api.request({
+                secure: true,
+                path: `/api/rules/presets/${encodeURIComponent(presetName)}/apply?effectiveFrom=${presetFrom}`,
+                method: "POST",
+                body: {},
+                format: "json"
+            });
+            setMessage("The rule preset was applied successfully.");
+        } catch (requestError) {
+            console.error(requestError);
+            setError("The rule preset could not be applied.");
+        }
+    }
+
+    async function saveSchedule(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        await run("/api/work-schedules", {
+            employeeId,
+            dayOfWeek: Number(weekday),
+            workingHours: Number(workingHours),
+            effectiveFrom: scheduleFrom
+        });
+    }
+
+    async function saveNonWorkingDay(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        await run("/api/non-working-days", {
+            date: nonWorkingDate,
+            name: nonWorkingName,
+            type: Number(nonWorkingType)
+        });
+    }
+
+    async function saveTransfer(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        await run("/api/holiday-transfers", {
+            employeeId,
+            accountType: Number(transferAccount),
+            agreementDate: transferDate,
+            fromPeriodEnd: transferFromPeriodEnd,
+            transferredAmount: Number(transferAmount),
+            documentReference: transferReference
+        });
+    }
+
+    async function savePayout(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        await run("/api/holiday-payouts", {
+            employeeId,
+            holidayAccountId: payoutAccountId,
+            accountType: Number(payoutAccount),
+            trigger: Number(payoutTrigger),
+            triggerDate: payoutDate
+        });
+    }
+
+    async function saveObstacle(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        await run("/api/holiday-obstacles", {
+            employeeId,
+            type: Number(obstacleType),
+            startDate: obstacleStart,
+            endDate: obstacleEnd || null,
+            reason: obstacleReason,
+            documentationRequired,
+            documentationProvided
+        });
+    }
+
+    return (
+        <div>
+            <h1>Holiday Administration</h1>
+            <p>Manage rules, accrual, salaries, calendars, transfers, payouts and obstacles.</p>
+
+            {error && <p className="error-message">{error}</p>}
+            {message && <p className="success-message">{message}</p>}
+
+            <section className="employee-form">
+                <h2>Employee and processing</h2>
+                <div className="form-grid">
+                    <label>
+                        Employee
+                        <select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} required>
+                            <option value="">Select an employee</option>
+                            {employees.map((employee) => (
+                                <option key={employee.employeeId} value={employee.employeeId}>
+                                    {employee.firstName} {employee.lastName}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                    <label>
+                        Month
+                        <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
+                    </label>
+                </div>
+                <div className="request-actions">
+                    <form onSubmit={runAccrual}>
+                        <button type="submit" disabled={!employeeId}>Run monthly accrual</button>
+                    </form>
+                    <button type="button" disabled={!employeeId} onClick={runLiability}>Calculate liability</button>
+                    <button type="button" disabled={!employeeId} onClick={settleEmployee}>Create termination settlement</button>
+                </div>
+            </section>
+
+            <section className="employee-form">
+                <h2>Salary history</h2>
+                <form onSubmit={saveSalary}>
+                    <div className="form-grid">
+                        <label>Effective from<input type="date" value={salaryFrom} onChange={(event) => setSalaryFrom(event.target.value)} required /></label>
+                        <label>Monthly salary<input type="number" min="0" step="0.01" value={monthlySalary} onChange={(event) => setMonthlySalary(event.target.value)} required /></label>
+                        <label>Holiday-qualifying salary<input type="number" min="0" step="0.01" value={qualifyingSalary} onChange={(event) => setQualifyingSalary(event.target.value)} required /></label>
+                    </div>
+                    <button type="submit" disabled={!employeeId}>Save salary</button>
+                </form>
+            </section>
+
+            <section className="employee-form">
+                <h2>Holiday rule preset</h2>
+                <form onSubmit={applyRulePreset}>
+                    <div className="form-grid">
+                        <label>
+                            Preset
+                            <select
+                                value={presetName}
+                                onChange={(event) => setPresetName(event.target.value)}
+                                required
+                            >
+                                {rulePresets.map((preset) => (
+                                    <option key={preset.name} value={preset.name}>
+                                        {preset.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        <label>
+                            Effective from
+                            <input
+                                type="date"
+                                value={presetFrom}
+                                onChange={(event) => setPresetFrom(event.target.value)}
+                                required
+                            />
+                        </label>
+                    </div>
+                    <button type="submit" disabled={!presetName}>
+                        Apply preset
+                    </button>
+                </form>
+            </section>
+
+            <section className="employee-form">
+                <h2>Effective-dated rule</h2>
+                <form onSubmit={saveRule}>
+                    <div className="form-grid">
+                        <label>Rule key<input value={ruleKey} onChange={(event) => setRuleKey(event.target.value)} required /></label>
+                        <label>Decimal value<input type="number" step="0.000001" value={ruleValue} onChange={(event) => setRuleValue(event.target.value)} required /></label>
+                        <label>Effective from<input type="date" value={ruleFrom} onChange={(event) => setRuleFrom(event.target.value)} required /></label>
+                    </div>
+                    <button type="submit">Save rule</button>
+                </form>
+            </section>
+
+            <section className="employee-form">
+                <h2>Work schedule</h2>
+                <form onSubmit={saveSchedule}>
+                    <div className="form-grid">
+                        <label>Weekday<select value={weekday} onChange={(event) => setWeekday(event.target.value)}><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option></select></label>
+                        <label>Working hours<input type="number" min="0" max="24" step="0.25" value={workingHours} onChange={(event) => setWorkingHours(event.target.value)} required /></label>
+                        <label>Effective from<input type="date" value={scheduleFrom} onChange={(event) => setScheduleFrom(event.target.value)} required /></label>
+                    </div>
+                    <button type="submit" disabled={!employeeId}>Save schedule</button>
+                </form>
+            </section>
+
+            <section className="employee-form">
+                <h2>Non-working day</h2>
+                <form onSubmit={saveNonWorkingDay}>
+                    <div className="form-grid">
+                        <label>Date<input type="date" value={nonWorkingDate} onChange={(event) => setNonWorkingDate(event.target.value)} required /></label>
+                        <label>Name<input value={nonWorkingName} onChange={(event) => setNonWorkingName(event.target.value)} required /></label>
+                        <label>Type<select value={nonWorkingType} onChange={(event) => setNonWorkingType(event.target.value)}><option value="0">Public holiday</option><option value="1">Company day off</option></select></label>
+                    </div>
+                    <button type="submit">Save calendar day</button>
+                </form>
+            </section>
+
+            <section className="employee-form">
+                <h2>Written transfer agreement</h2>
+                <form onSubmit={saveTransfer}>
+                    <div className="form-grid">
+                        <label>Account<select value={transferAccount} onChange={(event) => setTransferAccount(event.target.value)}><option value="0">Weeks 1–5</option><option value="1">Week 6</option></select></label>
+                        <label>Agreement date<input type="date" value={transferDate} onChange={(event) => setTransferDate(event.target.value)} required /></label>
+                        <label>Earning period end<input type="date" value={transferFromPeriodEnd} onChange={(event) => setTransferFromPeriodEnd(event.target.value)} required /></label>
+                        <label>Amount in account units<input type="number" min="0" step="0.25" value={transferAmount} onChange={(event) => setTransferAmount(event.target.value)} required /></label>
+                        <label>Document reference<input value={transferReference} onChange={(event) => setTransferReference(event.target.value)} /></label>
+                    </div>
+                    <button type="submit" disabled={!employeeId}>Record transfer</button>
+                </form>
+            </section>
+
+            <section className="employee-form">
+                <h2>Payout trigger</h2>
+                <form onSubmit={savePayout}>
+                    <div className="form-grid">
+                        <label>Account period<select value={payoutAccountId} onChange={(event) => {
+                            const selectedAccount = employeeAccounts.find((account) => account.holidayAccountId === event.target.value);
+                            setPayoutAccountId(event.target.value);
+                            if (selectedAccount) {
+                                setPayoutAccount(String(selectedAccount.accountType ?? 0));
+                            }
+                        }} required>
+                            <option value="">Select an account period</option>
+                            {employeeAccounts
+                                .filter((account) => account.employeeId === employeeId)
+                                .map((account) => (
+                                <option key={account.holidayAccountId} value={account.holidayAccountId}>
+                                    {account.accountType === 0 ? "Weeks 1–5" : "Week 6"} ({account.earningPeriodStart} – {account.earningPeriodEnd})
+                                </option>
+                                ))}
+                        </select></label>
+                        <label>Trigger<select value={payoutTrigger} onChange={(event) => setPayoutTrigger(event.target.value)}><option value="0">Resignation</option><option value="1">Dismissal</option><option value="2">Fifth-week deadline</option><option value="3">Week-6 deadline</option><option value="4">Holiday obstacle</option><option value="5">Retirement</option><option value="6">Leaving labour market</option><option value="7">Death</option></select></label>
+                        <label>Trigger date<input type="date" value={payoutDate} onChange={(event) => setPayoutDate(event.target.value)} required /></label>
+                    </div>
+                    <button type="submit" disabled={!employeeId || !payoutAccountId}>Create payout</button>
+                </form>
+            </section>
+
+            <section className="employee-form">
+                <h2>Holiday obstacle</h2>
+                <form onSubmit={saveObstacle}>
+                    <div className="form-grid">
+                        <label>Type<select value={obstacleType} onChange={(event) => setObstacleType(event.target.value)}><option value="0">Illness</option><option value="1">Parental leave</option><option value="2">Strike</option><option value="3">Employer cancellation</option><option value="4">Force majeure</option><option value="5">Other</option></select></label>
+                        <label>Start<input type="date" value={obstacleStart} onChange={(event) => setObstacleStart(event.target.value)} required /></label>
+                        <label>End<input type="date" value={obstacleEnd} onChange={(event) => setObstacleEnd(event.target.value)} /></label>
+                        <label>Reason<input value={obstacleReason} onChange={(event) => setObstacleReason(event.target.value)} required /></label>
+                        <label className="checkbox-label"><input type="checkbox" checked={documentationRequired} onChange={(event) => setDocumentationRequired(event.target.checked)} />Documentation required</label>
+                        <label className="checkbox-label"><input type="checkbox" checked={documentationProvided} onChange={(event) => setDocumentationProvided(event.target.checked)} />Documentation provided</label>
+                    </div>
+                    <button type="submit" disabled={!employeeId}>Record obstacle</button>
+                </form>
+            </section>
+
+            <section className="employee-list">
+                <h2>Payout overview</h2>
+                {payouts.length === 0 ? <p>No payouts created.</p> : (
+                    <table>
+                        <thead><tr><th>Employee</th><th>Account</th><th>Trigger</th><th>Amount</th><th>Status</th></tr></thead>
+                        <tbody>{payouts.map((payout) => (
+                            <tr key={String(payout.holidayPayoutId)}>
+                                <td>{String(payout.employeeId ?? "")}</td>
+                                <td>{payout.accountType === 0 ? "Weeks 1–5" : "Week 6"}</td>
+                                <td>{String(payout.trigger)}</td>
+                                <td>{String(payout.amountDkk)} DKK</td>
+                                <td>{String(payout.status)}</td>
+                            </tr>
+                        ))}</tbody>
+                    </table>
+                )}
+            </section>
         </div>
     );
 }
@@ -164,9 +614,12 @@ function Employees() {
     const [firstName, setFirstName] = useState("");
     const [lastName, setLastName] = useState("");
     const [email, setEmail] = useState("");
+    const [username, setUsername] = useState("");
+    const [password, setPassword] = useState("");
     const [employmentStartDate, setEmploymentStartDate] = useState("");
     const [employmentEndDate, setEmploymentEndDate] = useState("");
     const [isHourlyPaid, setIsHourlyPaid] = useState(false);
+    const [employmentEndReason, setEmploymentEndReason] = useState("");
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -199,19 +652,27 @@ function Employees() {
                 firstName,
                 lastName,
                 email,
+                username,
+                password,
                 employmentStartDate,
                 employmentEndDate: employmentEndDate || null,
-                isHourlyPaid
+                isHourlyPaid,
+                employmentEndReason: employmentEndReason
+                    ? Number(employmentEndReason)
+                    : null
             });
 
             setFirstName("");
             setLastName("");
             setEmail("");
+            setUsername("");
+            setPassword("");
             setEmploymentStartDate("");
             setEmploymentEndDate("");
             setIsHourlyPaid(false);
+            setEmploymentEndReason("");
 
-            setSuccess("Employee created successfully.");
+            setSuccess("Employee and login created successfully.");
             await loadEmployees();
         } catch (error) {
             console.error(error);
@@ -260,6 +721,29 @@ function Employees() {
                         </label>
 
                         <label>
+                            Username
+                            <input
+                                type="text"
+                                value={username}
+                                onChange={(event) => setUsername(event.target.value)}
+                                autoComplete="username"
+                                required
+                            />
+                        </label>
+
+                        <label>
+                            Initial Password (at least 12 characters)
+                            <input
+                                type="password"
+                                value={password}
+                                onChange={(event) => setPassword(event.target.value)}
+                                autoComplete="new-password"
+                                minLength={12}
+                                required
+                            />
+                        </label>
+
+                        <label>
                             Employment Start Date
                             <input
                                 type="date"
@@ -276,6 +760,21 @@ function Employees() {
                                 value={employmentEndDate}
                                 onChange={(event) => setEmploymentEndDate(event.target.value)}
                             />
+                        </label>
+
+                        <label>
+                            Employment End Reason
+                            <select
+                                value={employmentEndReason}
+                                onChange={(event) => setEmploymentEndReason(event.target.value)}
+                            >
+                                <option value="">Currently employed</option>
+                                <option value="0">Resignation</option>
+                                <option value="1">Dismissal</option>
+                                <option value="2">Retirement</option>
+                                <option value="3">Leaving the labour market</option>
+                                <option value="4">Death</option>
+                            </select>
                         </label>
 
                         <label className="checkbox-label">
@@ -332,13 +831,13 @@ function Employees() {
     );
 }
 
-function HolidayAccounts() {
+function HolidayAccounts({ session }: { session: AuthSession }) {
     const [employees, setEmployees] = useState<EmployeeResponse[]>([]);
     const [accounts, setAccounts] = useState<HolidayAccount[]>([]);
 
     const [employeeId, setEmployeeId] = useState("");
     const [accountType, setAccountType] = useState("0");
-    const [balance, setBalance] = useState("25");
+    const [balance, setBalance] = useState("185");
     const [earningPeriodStart, setEarningPeriodStart] = useState("");
     const [earningPeriodEnd, setEarningPeriodEnd] = useState("");
     const [usagePeriodStart, setUsagePeriodStart] = useState("");
@@ -350,6 +849,20 @@ function HolidayAccounts() {
 
     async function loadHolidayAccounts() {
         try {
+            if (session.role !== "Accounting") {
+                const accountResponse =
+                    await api.api.holidayAccountsEmployeeDetail(session.employeeId);
+                setEmployees([{
+                    employeeId: session.employeeId,
+                    firstName: session.username,
+                    lastName: ""
+                }]);
+                setAccounts(accountResponse.data);
+                setEmployeeId(session.employeeId);
+                setLoading(false);
+                return;
+            }
+
             const employeeResponse = await api.api.employeesList();
             setError("");
             const employeeList = employeeResponse.data;
@@ -402,7 +915,7 @@ function HolidayAccounts() {
             setSuccess("Holiday account created successfully.");
             setEmployeeId("");
             setAccountType("0");
-            setBalance("25");
+            setBalance("185");
             setEarningPeriodStart("");
             setEarningPeriodEnd("");
             setUsagePeriodStart("");
@@ -439,6 +952,7 @@ function HolidayAccounts() {
             <h1>Holiday Accounts</h1>
             <p>View and manage employee holiday balances.</p>
 
+            {session.role === "Accounting" && (
             <section className="employee-form">
                 <h2>Create Holiday Account</h2>
 
@@ -464,7 +978,11 @@ function HolidayAccounts() {
                             Account Type
                             <select
                                 value={accountType}
-                                onChange={(event) => setAccountType(event.target.value)}
+                                onChange={(event) => {
+                                    const nextAccountType = event.target.value;
+                                    setAccountType(nextAccountType);
+                                    setBalance(nextAccountType === "1" ? "37" : "185");
+                                }}
                             >
                                 <option value="0">Weeks 1–5</option>
                                 <option value="1">Week 6</option>
@@ -472,12 +990,12 @@ function HolidayAccounts() {
                         </label>
 
                         <label>
-                            Initial Balance (Days)
+                            Initial Balance
                             <input
                                 type="number"
                                 min="0"
                                 max="1000"
-                                step="0.5"
+                                step={accountType === "1" ? "0.25" : "0.5"}
                                 value={balance}
                                 onChange={(event) => setBalance(event.target.value)}
                                 required
@@ -531,6 +1049,7 @@ function HolidayAccounts() {
                 {error && <p className="error-message">{error}</p>}
                 {success && <p className="success-message">{success}</p>}
             </section>
+            )}
 
             <section className="employee-list">
                 <h2>Holiday Account Overview</h2>
@@ -556,7 +1075,9 @@ function HolidayAccounts() {
                             <tr key={account.holidayAccountId}>
                                 <td>{getEmployeeName(account.employeeId)}</td>
                                 <td>{getAccountTypeName(account.accountType)}</td>
-                                <td>{account.balance ?? 0} days</td>
+                                <td>
+                                    {account.balance ?? 0} {account.accountType === 0 ? "hours" : "hours"}
+                                </td>
                                 <td>{account.earningPeriodStart} – {account.earningPeriodEnd}</td>
                                 <td>{account.usagePeriodStart} – {account.usagePeriodEnd}</td>
                             </tr>
@@ -569,7 +1090,7 @@ function HolidayAccounts() {
     );
 }
 
-function HolidayRequests() {
+function HolidayRequests({ session }: { session: AuthSession }) {
     const [employees, setEmployees] = useState<EmployeeResponse[]>([]);
     const [requests, setRequests] = useState<HolidayRequestResponse[]>([]);
 
@@ -586,6 +1107,26 @@ function HolidayRequests() {
 
     async function loadData() {
         try {
+            if (session.role !== "Accounting") {
+                const requestResponse =
+                    await api.request<HolidayRequestResponse[], unknown>({
+                        secure: true,
+                        path: `/api/holidayrequests/employee/${session.employeeId}`,
+                        format: "json"
+                    });
+
+                setError("");
+                setEmployees([{
+                    employeeId: session.employeeId,
+                    firstName: session.username,
+                    lastName: ""
+                }]);
+                setRequests(requestResponse.data);
+                setEmployeeId(session.employeeId);
+                setLoading(false);
+                return;
+            }
+
             const [employeeResponse, requestResponse] = await Promise.all([
                 api.api.employeesList(),
                 api.api.holidayRequestsList()
@@ -782,6 +1323,7 @@ function HolidayRequests() {
                 </form>
             </section>
 
+            {session.role === "Accounting" && (
             <section className="employee-form">
                 <h2>Review Settings</h2>
                 <label>
@@ -800,6 +1342,7 @@ function HolidayRequests() {
                 </label>
                 <p>Select the employee responsible for approving or rejecting requests.</p>
             </section>
+            )}
 
             <section className="employee-list">
                 <h2>Holiday Request Overview</h2>
@@ -938,17 +1481,36 @@ function App() {
 
                         <nav className="navigation">
                             <NavLink to="/">Dashboard</NavLink>
-                            <NavLink to="/employees">Employees</NavLink>
+                            {session.role === "Accounting" && (
+                                <NavLink to="/employees">Employees</NavLink>
+                            )}
+                            {session.role === "Accounting" && (
+                                <NavLink to="/administration">Administration</NavLink>
+                            )}
                             <NavLink to="/holiday-accounts">Holiday Accounts</NavLink>
                             <NavLink to="/holiday-requests">Holiday Requests</NavLink>
                         </nav>
 
                         <main className="content">
                             <Routes>
-                                <Route path="/" element={<Dashboard />} />
-                                <Route path="/employees" element={<Employees />} />
-                                <Route path="/holiday-accounts" element={<HolidayAccounts />} />
-                                <Route path="/holiday-requests" element={<HolidayRequests />} />
+                                <Route path="/" element={<Dashboard session={session} />} />
+                                {session.role === "Accounting" && (
+                                    <Route path="/employees" element={<Employees />} />
+                                )}
+                                {session.role === "Accounting" && (
+                                    <Route
+                                        path="/administration"
+                                        element={<Administration />}
+                                    />
+                                )}
+                                <Route
+                                    path="/holiday-accounts"
+                                    element={<HolidayAccounts session={session} />}
+                                />
+                                <Route
+                                    path="/holiday-requests"
+                                    element={<HolidayRequests session={session} />}
+                                />
                             </Routes>
                         </main>
                     </>

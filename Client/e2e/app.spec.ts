@@ -104,6 +104,31 @@ test("navigation opens the Holiday Requests page", async ({ page }) => {
     ).toBeVisible();
 });
 
+test("Accounting can apply an effective-dated holiday rule preset", async ({
+    page
+}) => {
+    await login(page);
+    await page.goto("/administration");
+
+    const presetSection = page.locator("section.employee-form").filter({
+        has: page.getByRole("heading", { name: "Holiday rule preset" })
+    });
+    const tomorrow = new Date();
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+
+    await presetSection.getByLabel("Preset").selectOption(
+        "Ferieloven (minimum)"
+    );
+    await presetSection.getByLabel("Effective from").fill(
+        tomorrow.toISOString().slice(0, 10)
+    );
+    await presetSection.getByRole("button", { name: "Apply preset" }).click();
+
+    await expect(
+        page.getByText("The rule preset was applied successfully.")
+    ).toBeVisible();
+});
+
 test("employee can be registered successfully", async ({ page }) => {
     await login(page);
 
@@ -114,12 +139,15 @@ test("employee can be registered successfully", async ({ page }) => {
     await page.getByLabel("First Name").fill("Playwright");
     await page.getByLabel("Last Name").fill("Test");
     await page.getByLabel("Email").fill(uniqueEmail);
+    await page.getByLabel("Username").fill(`playwright-${Date.now()}`);
+    await page.getByLabel("Initial Password (at least 12 characters)")
+        .fill("PlaywrightEmployeePassword2026!");
     await page.getByLabel("Employment Start Date").fill("2026-01-01");
 
     await page.getByRole("button", { name: "Add Employee" }).click();
 
     await expect(
-        page.getByText("Employee created successfully.")
+        page.getByText("Employee and login created successfully.")
     ).toBeVisible();
 
     const employeeRow = page.getByRole("row").filter({
@@ -210,7 +238,7 @@ test("employee can submit a holiday request successfully", async ({
             (holidayRequest.status === 0 || holidayRequest.status === 1)
     );
 
-    const date = new Date(Date.UTC(2027, 6, 1));
+    const date = new Date(Date.UTC(2027, 8, 1));
     let requestDate = "";
 
     for (let attempt = 0; attempt < 150; attempt++) {

@@ -182,16 +182,20 @@ jobs:
           echo "Accounting holiday account created."
 
           # Create Jane Doe for the employee registration test data.
+          employee_password=$(openssl rand -hex 24)
+
           employee_response=$(curl -fsS -X POST http://localhost:5091/api/employees \
             -H "Content-Type: application/json" \
             -H "Authorization: Bearer $token" \
-            -d '{
-              "firstName": "Jane",
-              "lastName": "Doe",
-              "email": "jane.doe@example.com",
-              "employmentStartDate": "2026-01-01",
-              "isHourlyPaid": false
-            }')
+            -d "{
+              \"firstName\": \"Jane\",
+              \"lastName\": \"Doe\",
+              \"email\": \"jane.doe@example.com\",
+              \"username\": \"jane.doe\",
+              \"password\": \"$employee_password\",
+              \"employmentStartDate\": \"2026-01-01\",
+              \"isHourlyPaid\": false
+            }")
 
           employee_id=$(echo "$employee_response" | jq -r '.employeeId')
 

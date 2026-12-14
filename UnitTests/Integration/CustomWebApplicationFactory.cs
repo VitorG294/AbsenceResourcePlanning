@@ -1,15 +1,52 @@
 ﻿using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.SqlClient;
+using Infrastructure.Data;
+using LinqToDB;
+using LinqToDB.Data;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.EntityFrameworkCore;
+using LinqToDB.DataProvider.SQLite;
 
 namespace UnitTests.Integration;
 
 public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 {
+    private readonly string _databasePath =
+        Path.Combine(
+            Path.GetTempPath(),
+            $"absence-resource-planning-tests-{Guid.NewGuid():N}.db");
+
+    private string ConnectionString =>
+        $"Data Source={_databasePath};Foreign Keys=True";
+
+    public CustomWebApplicationFactory()
+    {
+        var options = new DbContextOptionsBuilder<AbsenceResourcePlanningDbContext>()
+            .UseSqlite(ConnectionString)
+            .Options;
+
+        using var db = new AbsenceResourcePlanningDbContext(options);
+        db.Database.EnsureCreated();
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.UseSetting(
+            "ConnectionStrings:DefaultConnection",
+            ConnectionString);
+        builder.UseSetting(
+            "Jwt:Key",
+            "unit-test-jwt-signing-key-that-is-at-least-32-bytes-long");
+        builder.UseSetting(
+            "Jwt:Issuer",
+            "AbsenceResourcePlanning");
+        builder.UseSetting(
+            "Jwt:Audience",
+            "AbsenceResourcePlanningClient");
+
         builder.ConfigureLogging(logging =>
         {
             logging.AddFilter(
@@ -23,24 +60,11 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
         builder.ConfigureAppConfiguration((_, configuration) =>
         {
-            var settings = configuration.Build();
-
-            var connectionString =
-                settings.GetConnectionString("DefaultConnection")
-                ?? throw new InvalidOperationException(
-                    "Database connection string is missing.");
-
-            var sqlConnectionString =
-                new SqlConnectionStringBuilder(connectionString)
-                {
-                    InitialCatalog = "AbsenceResourcePlanningTests"
-                };
-
             configuration.AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:DefaultConnection"] =
-                        sqlConnectionString.ConnectionString,
+                        ConnectionString,
 
                     ["Jwt:Key"] =
                         "unit-test-jwt-signing-key-that-is-at-least-32-bytes-long",
@@ -51,5 +75,26 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                         "AbsenceResourcePlanningClient"
                 });
         });
+
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<AbsenceResourcePlanningDbContext>();
+            services.RemoveAll<DbContextOptions<AbsenceResourcePlanningDbContext>>();
+            services.RemoveAll<AbsenceResourcePlanningDataConnection>();
+
+            services.AddDbContext<AbsenceResourcePlanningDbContext>(options =>
+                options.UseSqlite(ConnectionString));
+
+            var mappingSchema =
+                AbsenceResourcePlanningDataConnection.CreateMappingSchema();
+
+            var dataOptions = new DataOptions()
+                .UseSQLite(ConnectionString)
+                .UseMappingSchema(mappingSchema);
+
+            services.AddScoped(
+                _ => new AbsenceResourcePlanningDataConnection(dataOptions));
+        });
     }
+
 }

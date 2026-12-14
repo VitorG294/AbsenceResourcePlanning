@@ -23,4 +23,14 @@ public class HolidayAccount
     public DateOnly UsagePeriodStart { get; set; }
 
     public DateOnly UsagePeriodEnd { get; set; }
+
+    public decimal EarnedInCurrentPeriod { get; set; }
+
+    public decimal TakenInCurrentPeriod { get; set; }
+
+    public decimal TransferredIn { get; set; }
+
+    public decimal TransferredInUsed { get; set; }
+
+    public decimal LiabilityDkk { get; set; }
 }

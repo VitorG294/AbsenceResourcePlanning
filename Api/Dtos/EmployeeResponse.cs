@@ -1,4 +1,6 @@
-﻿namespace Api.Dtos;
+using Infrastructure.Entities;
+
+namespace Api.Dtos;
 
 public class EmployeeResponse
 {
@@ -15,4 +17,6 @@ public class EmployeeResponse
     public DateOnly? EmploymentEndDate { get; set; }
 
     public bool IsHourlyPaid { get; set; }
+
+    public EmploymentEndReason? EmploymentEndReason { get; set; }
 }

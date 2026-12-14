@@ -157,9 +157,12 @@ public class HolidayRequestsController : ControllerBase
         }
 
         var accountExists = _db.HolidayAccounts
-            .Any(a =>
+            .Where(a =>
                 a.EmployeeId == request.EmployeeId &&
-                a.AccountType == request.AccountType);
+                a.AccountType == request.AccountType &&
+                a.UsagePeriodStart <= request.StartDate &&
+                a.UsagePeriodEnd >= request.EndDate)
+            .Any();
 
         if (!accountExists)
         {
@@ -167,6 +170,71 @@ public class HolidayRequestsController : ControllerBase
             {
                 Message = "The employee does not have this holiday account."
             });
+        }
+
+        var nonWorkingDates = _db.NonWorkingDays
+            .Where(d =>
+                d.Date >= request.StartDate &&
+                d.Date <= request.EndDate)
+            .Select(d => d.Date)
+            .ToList();
+
+        var workingDayCount = 0;
+        for (var date = request.StartDate;
+             date <= request.EndDate;
+             date = date.AddDays(1))
+        {
+            if (date.DayOfWeek != DayOfWeek.Saturday &&
+                date.DayOfWeek != DayOfWeek.Sunday &&
+                !nonWorkingDates.Contains(date))
+            {
+                workingDayCount++;
+            }
+        }
+
+        var isSummerWindow = request.StartDate.Month >= 5 &&
+                             request.StartDate.Month <= 9 &&
+                             request.EndDate.Month >= 5 &&
+                             request.EndDate.Month <= 9 &&
+                             request.StartDate.Year == request.EndDate.Year;
+
+        if (isSummerWindow &&
+            workingDayCount >= 15 &&
+            request.AccountType == HolidayAccountType.Weeks1To5)
+        {
+            var mainHolidayNoticeMonths = GetEffectiveDecimalParameter(
+                "main_holiday_notice_months",
+                request.StartDate,
+                3m);
+
+            if (DateOnly.FromDateTime(DateTime.UtcNow)
+                .AddMonths((int)mainHolidayNoticeMonths) > request.StartDate)
+            {
+                return BadRequest(new
+                {
+                    Message =
+                        "Main holiday requires notice of at least " +
+                        $"{mainHolidayNoticeMonths} months."
+                });
+            }
+        }
+        else if (request.AccountType == HolidayAccountType.Weeks1To5)
+        {
+            var otherHolidayNoticeMonths = GetEffectiveDecimalParameter(
+                "other_holiday_notice_months",
+                request.StartDate,
+                1m);
+
+            if (DateOnly.FromDateTime(DateTime.UtcNow)
+                .AddMonths((int)otherHolidayNoticeMonths) > request.StartDate)
+            {
+                return BadRequest(new
+                {
+                    Message =
+                        "Other holiday requires notice of at least " +
+                        $"{otherHolidayNoticeMonths} month(s)."
+                });
+            }
         }
 
         var holidayRequest = new HolidayRequest
@@ -290,24 +358,6 @@ public class HolidayRequestsController : ControllerBase
 
         if (newStatus == HolidayRequestStatus.Approved)
         {
-            var account = _db.HolidayAccounts
-                .FirstOrDefault(a =>
-                    a.EmployeeId == request.EmployeeId &&
-                    a.AccountType == request.AccountType);
-
-            if (account == null)
-            {
-                return BadRequest(
-                    "The employee does not have this holiday account.");
-            }
-
-            if (request.StartDate < account.UsagePeriodStart ||
-                request.EndDate > account.UsagePeriodEnd)
-            {
-                return BadRequest(
-                    "The requested dates are outside the account usage period.");
-            }
-
             var schedules = _db.EmployeeWorkSchedules
                 .Where(s =>
                     s.EmployeeId == request.EmployeeId &&
@@ -324,11 +374,18 @@ public class HolidayRequestsController : ControllerBase
                 .ToList();
 
             var workingDays = new List<(DateOnly Date, decimal Hours)>();
+            var missingSchedules = new List<DateOnly>();
 
             for (var date = request.StartDate;
                  date <= request.EndDate;
                  date = date.AddDays(1))
             {
+                if (date.DayOfWeek == DayOfWeek.Saturday ||
+                    date.DayOfWeek == DayOfWeek.Sunday)
+                {
+                    continue;
+                }
+
                 if (nonWorkingDates.Contains(date))
                 {
                     continue;
@@ -349,21 +406,10 @@ public class HolidayRequestsController : ControllerBase
                 {
                     workingHours = schedule.WorkingHours;
                 }
-                else if (schedules.Count == 0)
-                {
-                    workingHours = date.DayOfWeek switch
-                    {
-                        DayOfWeek.Monday => 7.5m,
-                        DayOfWeek.Tuesday => 7.5m,
-                        DayOfWeek.Wednesday => 7.5m,
-                        DayOfWeek.Thursday => 7.5m,
-                        DayOfWeek.Friday => 7m,
-                        _ => 0m
-                    };
-                }
                 else
                 {
                     workingHours = 0m;
+                    missingSchedules.Add(date);
                 }
 
                 if (workingHours > 0)
@@ -373,44 +419,165 @@ public class HolidayRequestsController : ControllerBase
             }
 
             var hoursToDeduct = workingDays.Sum(day => day.Hours);
+            var decimalAmountToDeduct = hoursToDeduct;
 
-            if (hoursToDeduct <= 0)
+            if (decimalAmountToDeduct <= 0)
             {
                 return BadRequest(
                     "The request contains no working hours.");
             }
 
-            if (account.Balance < hoursToDeduct)
+            if (missingSchedules.Count > 0)
             {
                 return BadRequest(
-                    "The employee does not have enough holiday balance.");
+                    "The employee has no work schedule for every requested working day.");
             }
+
+            var eligibleAccounts = _db.HolidayAccounts
+                .Where(a =>
+                    a.EmployeeId == request.EmployeeId &&
+                    a.AccountType == request.AccountType &&
+                    a.UsagePeriodStart <= request.StartDate &&
+                    a.UsagePeriodEnd >= request.EndDate)
+                .OrderBy(a => a.UsagePeriodEnd)
+                .ThenBy(a => a.EarningPeriodStart)
+                .ToList();
+
+            var allocations = new List<(HolidayAccount Account, decimal Amount)>();
+            var remainingToDeduct = decimalAmountToDeduct;
+
+            foreach (var account in eligibleAccounts
+                         .Where(a => a.TransferredIn > 0)
+                         .OrderBy(a => a.UsagePeriodEnd)
+                         .ThenBy(a => a.EarningPeriodStart))
+            {
+                var amount = Math.Min(
+                    Math.Min(account.Balance, account.TransferredIn),
+                    remainingToDeduct);
+                if (amount > 0)
+                {
+                    allocations.Add((account, amount));
+                    remainingToDeduct -= amount;
+                }
+            }
+
+            foreach (var account in eligibleAccounts)
+            {
+                var alreadyAllocated = allocations
+                    .Where(a => a.Account.HolidayAccountId ==
+                                account.HolidayAccountId)
+                    .Sum(a => a.Amount);
+                var amount = Math.Min(
+                    account.Balance - alreadyAllocated,
+                    remainingToDeduct);
+                if (amount > 0)
+                {
+                    allocations.Add((account, amount));
+                    remainingToDeduct -= amount;
+                }
+            }
+
+            if (remainingToDeduct > 0)
+            {
+                return BadRequest(
+                    eligibleAccounts.Count == 0
+                        ? "The requested dates are outside an account usage period."
+                        : "The employee does not have enough holiday balance across eligible periods.");
+            }
+
+            var accountAllocations = allocations
+                .GroupBy(a => a.Account.HolidayAccountId)
+                .Select(group => (
+                    Account: group.First().Account,
+                    Amount: group.Sum(a => a.Amount)))
+                .ToList();
 
             using var transaction = _db.BeginTransaction();
 
-            account.Balance -= hoursToDeduct;
-
-            await _db.UpdateAsync(account);
-
-            foreach (var workingDay in workingDays)
+            foreach (var allocation in accountAllocations)
             {
-                await _db.InsertAsync(new HolidayRequestDay
+                var account = allocation.Account;
+                account.Balance -= allocation.Amount;
+                account.TakenInCurrentPeriod += allocation.Amount;
+                var transferredUsed = Math.Min(
+                    allocation.Amount,
+                    account.TransferredIn);
+                account.TransferredIn -= transferredUsed;
+                account.TransferredInUsed += transferredUsed;
+
+                await _db.UpdateAsync(account);
+
+                var remainingToMarkUsed = allocation.Amount;
+                var transferAgreements = _db.HolidayTransferAgreements
+                    .Where(a =>
+                        a.EmployeeId == request.EmployeeId &&
+                        a.AccountType == request.AccountType &&
+                        a.FromPeriodEnd == account.EarningPeriodEnd &&
+                        a.UsedAmount < a.TransferredAmount)
+                    .OrderBy(a => a.AgreementDate)
+                    .ToList();
+
+                foreach (var agreement in transferAgreements)
                 {
-                    HolidayRequestId = request.HolidayRequestId,
-                    Date = workingDay.Date,
-                    DaysDeducted = 1,
-                    HoursDeducted = workingDay.Hours
+                    if (remainingToMarkUsed <= 0)
+                    {
+                        break;
+                    }
+
+                    var available =
+                        agreement.TransferredAmount - agreement.UsedAmount;
+                    var used = Math.Min(available, remainingToMarkUsed);
+                    agreement.UsedAmount += used;
+                    remainingToMarkUsed -= used;
+                    await _db.UpdateAsync(agreement);
+                }
+
+                await _db.InsertAsync(new HolidayAccountTransaction
+                {
+                    HolidayAccountId = account.HolidayAccountId,
+                    TransactionType = HolidayTransactionType.HolidayTaken,
+                    Amount = -allocation.Amount,
+                    TransactionDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                    Description = $"Holiday request {request.HolidayRequestId} approved."
                 });
             }
 
-            await _db.InsertAsync(new HolidayAccountTransaction
+            var remainingByAccount = accountAllocations.ToDictionary(
+                allocation => allocation.Account.HolidayAccountId,
+                allocation => allocation.Amount);
+            foreach (var workingDay in workingDays)
             {
-                HolidayAccountId = account.HolidayAccountId,
-                TransactionType = HolidayTransactionType.HolidayTaken,
-                Amount = -hoursToDeduct,
-                TransactionDate = DateOnly.FromDateTime(DateTime.UtcNow),
-                Description = $"Holiday request {request.HolidayRequestId} approved."
-            });
+                var remainingDayHours = workingDay.Hours;
+                while (remainingDayHours > 0)
+                {
+                    var allocation = accountAllocations.FirstOrDefault(a =>
+                        remainingByAccount[a.Account.HolidayAccountId] > 0);
+                    if (allocation.Account == null)
+                    {
+                        throw new InvalidOperationException(
+                            "Holiday-day allocation does not match the approved request balance.");
+                    }
+
+                    var hours = Math.Min(
+                        remainingByAccount[allocation.Account.HolidayAccountId],
+                        remainingDayHours);
+                    await _db.InsertAsync(new HolidayRequestDay
+                    {
+                        HolidayRequestId = request.HolidayRequestId,
+                        HolidayAccountId = allocation.Account.HolidayAccountId,
+                        Date = workingDay.Date,
+                        DaysDeducted = request.AccountType ==
+                            HolidayAccountType.Weeks1To5
+                            ? hours / workingDay.Hours
+                            : 0m,
+                        HoursDeducted = hours
+                    });
+
+                    remainingByAccount[allocation.Account.HolidayAccountId] -=
+                        hours;
+                    remainingDayHours -= hours;
+                }
+            }
 
             request.Status = newStatus;
             request.ReviewedByEmployeeId = reviewerEmployeeId.Value;
@@ -447,5 +614,19 @@ public class HolidayRequestsController : ControllerBase
     {
         return User.IsInRole("Accounting") ||
                GetAuthenticatedEmployeeId() == employeeId;
+    }
+
+    private decimal GetEffectiveDecimalParameter(
+        string key,
+        DateOnly date,
+        decimal fallback)
+    {
+        return _db.HolidayRuleParameters
+            .Where(p =>
+                p.Key == key &&
+                p.EffectiveFrom <= date)
+            .OrderByDescending(p => p.EffectiveFrom)
+            .Select(p => p.DecimalValue)
+            .FirstOrDefault() ?? fallback;
     }
 }

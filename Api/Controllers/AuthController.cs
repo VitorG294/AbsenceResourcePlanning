@@ -1,5 +1,7 @@
 ﻿
+using System.Data;
 using System.IdentityModel.Tokens.Jwt;
+using System.Security.Cryptography;
 using System.Security.Claims;
 using System.Text;
 using Api.Dtos;
@@ -34,11 +36,23 @@ public class AuthController : ControllerBase
         _environment = environment;
     }
 
+    [HttpGet("bootstrap-status")]
+    public ActionResult BootstrapStatus()
+    {
+        Response.Headers["Cache-Control"] = "no-store";
+
+        var canBootstrap =
+            (_environment.IsDevelopment() || HasConfiguredBootstrapToken()) &&
+            !_db.UserAccounts.Any();
+
+        return Ok(new { canBootstrap });
+    }
+
     [HttpPost("bootstrap-accounting")]
     public ActionResult BootstrapAccounting(
         BootstrapAccountingRequest request)
     {
-        if (!_environment.IsDevelopment())
+        if (!_environment.IsDevelopment() && !HasValidBootstrapToken())
         {
             return NotFound();
         }
@@ -71,14 +85,6 @@ public class AuthController : ControllerBase
             });
         }
 
-        if (_db.UserAccounts.Any())
-        {
-            return Conflict(new
-            {
-                Message = "An account already exists. Bootstrap is disabled."
-            });
-        }
-
         var username = request.Username.Trim();
         var email = request.Email.Trim();
 
@@ -87,17 +93,6 @@ public class AuthController : ControllerBase
             return BadRequest(new
             {
                 Message = "Username is too long."
-            });
-        }
-
-        var emailAlreadyExists = _db.Employees.Any(
-            employee => employee.Email == email);
-
-        if (emailAlreadyExists)
-        {
-            return Conflict(new
-            {
-                Message = "An employee with this email already exists."
             });
         }
 
@@ -123,10 +118,32 @@ public class AuthController : ControllerBase
             user,
             request.Password);
 
-        using var transaction = _db.BeginTransaction();
+        using var transaction = _db.BeginTransaction(
+            IsolationLevel.Serializable);
 
         try
         {
+            if (_db.UserAccounts.Any())
+            {
+                transaction.Rollback();
+                return Conflict(new
+                {
+                    Message = "An account already exists. Bootstrap is disabled."
+                });
+            }
+
+            var emailAlreadyExists = _db.Employees.Any(
+                existingEmployee => existingEmployee.Email == email);
+
+            if (emailAlreadyExists)
+            {
+                transaction.Rollback();
+                return Conflict(new
+                {
+                    Message = "An employee with this email already exists."
+                });
+            }
+
             _db.Insert(employee);
             _db.Insert(user);
 
@@ -146,6 +163,35 @@ public class AuthController : ControllerBase
             user.Username,
             user.Role
         });
+    }
+
+    private bool HasConfiguredBootstrapToken()
+    {
+        var token = _configuration["Bootstrap:Token"];
+
+        return !string.IsNullOrWhiteSpace(token) &&
+            Encoding.UTF8.GetByteCount(token) >= 32;
+    }
+
+    private bool HasValidBootstrapToken()
+    {
+        var expectedToken = _configuration["Bootstrap:Token"];
+        var suppliedToken = Request.Headers["X-Bootstrap-Token"].ToString();
+
+        if (!HasConfiguredBootstrapToken() ||
+            string.IsNullOrEmpty(suppliedToken))
+        {
+            return false;
+        }
+
+        var expectedHash = SHA256.HashData(
+            Encoding.UTF8.GetBytes(expectedToken!));
+        var suppliedHash = SHA256.HashData(
+            Encoding.UTF8.GetBytes(suppliedToken));
+
+        return CryptographicOperations.FixedTimeEquals(
+            expectedHash,
+            suppliedHash);
     }
 
     [HttpPost("login")]

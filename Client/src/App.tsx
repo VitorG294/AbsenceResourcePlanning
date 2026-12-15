@@ -73,6 +73,64 @@ function Login({ onLogin }: { onLogin: (session: AuthSession) => void }) {
     const [password, setPassword] = useState("");
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
+    const [canBootstrap, setCanBootstrap] = useState(false);
+    const [bootstrapMode, setBootstrapMode] = useState(false);
+    const [bootstrapStatusError, setBootstrapStatusError] = useState("");
+    const [bootstrapError, setBootstrapError] = useState("");
+    const [bootstrapSuccess, setBootstrapSuccess] = useState("");
+    const [bootstrapLoading, setBootstrapLoading] = useState(false);
+    const [bootstrapToken, setBootstrapToken] = useState("");
+    const [firstName, setFirstName] = useState("");
+    const [lastName, setLastName] = useState("");
+    const [email, setEmail] = useState("");
+    const [employmentStartDate, setEmploymentStartDate] = useState("");
+    const [bootstrapUsername, setBootstrapUsername] = useState("");
+    const [bootstrapPassword, setBootstrapPassword] = useState("");
+
+    useEffect(() => {
+        let cancelled = false;
+
+        async function checkBootstrapStatus() {
+            try {
+                const response = await fetch(
+                    `${api.baseUrl}/api/auth/bootstrap-status`,
+                    { cache: "no-store" }
+                );
+
+                if (!response.ok) {
+                    throw new Error(
+                        `Bootstrap status returned ${response.status}.`
+                    );
+                }
+
+                const status = await response.json() as {
+                    canBootstrap?: unknown;
+                };
+
+                if (typeof status.canBootstrap !== "boolean") {
+                    throw new Error("Bootstrap status response is invalid.");
+                }
+
+                if (!cancelled) {
+                    setCanBootstrap(status.canBootstrap);
+                }
+            } catch (error) {
+                console.error(error);
+
+                if (!cancelled) {
+                    setBootstrapStatusError(
+                        "Could not check first-time setup availability."
+                    );
+                }
+            }
+        }
+
+        void checkBootstrapStatus();
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -109,44 +167,269 @@ function Login({ onLogin }: { onLogin: (session: AuthSession) => void }) {
         }
     }
 
+    async function handleBootstrapSubmit(
+        event: FormEvent<HTMLFormElement>
+    ) {
+        event.preventDefault();
+        setBootstrapError("");
+        setBootstrapSuccess("");
+        setBootstrapLoading(true);
+
+        try {
+            const response = await fetch(
+                `${api.baseUrl}/api/auth/bootstrap-accounting`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-Bootstrap-Token": bootstrapToken
+                    },
+                    body: JSON.stringify({
+                        firstName,
+                        lastName,
+                        email,
+                        employmentStartDate,
+                        isHourlyPaid: false,
+                        username: bootstrapUsername,
+                        password: bootstrapPassword
+                    })
+                }
+            );
+
+            if (response.status === 404) {
+                setBootstrapError(
+                    "Setup is unavailable or the bootstrap token is invalid."
+                );
+                return;
+            }
+
+            if (response.status === 409) {
+                setCanBootstrap(false);
+                setBootstrapMode(false);
+                setBootstrapError(
+                    "An account already exists. Sign in instead."
+                );
+                return;
+            }
+
+            if (response.status === 400) {
+                setBootstrapError(
+                    "Check the account details and use a password of at least 12 characters."
+                );
+                return;
+            }
+
+            if (!response.ok) {
+                setBootstrapError(
+                    "Could not create the initial Accounting account."
+                );
+                return;
+            }
+
+            setCanBootstrap(false);
+            setBootstrapMode(false);
+            setUsername(bootstrapUsername);
+            setBootstrapPassword("");
+            setBootstrapSuccess(
+                "Account created. Remove Bootstrap__Token from Railway Variables, then sign in."
+            );
+        } catch (error) {
+            console.error(error);
+            setBootstrapError(
+                "Could not connect to the server. Check that the API is running."
+            );
+        } finally {
+            setBootstrapToken("");
+            setBootstrapLoading(false);
+        }
+    }
+
     return (
         <main className="content">
             <section className="employee-form">
                 <h1>Absence Resource Planning</h1>
-                <h2>Login</h2>
-                <p>Sign in with your employee account to continue.</p>
 
-                <form onSubmit={handleSubmit}>
-                    <div className="form-grid">
-                        <label>
-                            Username
-                            <input
-                                type="text"
-                                value={username}
-                                onChange={(event) => setUsername(event.target.value)}
-                                autoComplete="username"
-                                required
-                            />
-                        </label>
+                {bootstrapMode ? (
+                    <>
+                        <h2>First-time Accounting setup</h2>
+                        <p>
+                            Create the first Accounting account. This setup
+                            closes after the account is created.
+                        </p>
 
-                        <label>
-                            Password
-                            <input
-                                type="password"
-                                value={password}
-                                onChange={(event) => setPassword(event.target.value)}
-                                autoComplete="current-password"
-                                required
-                            />
-                        </label>
-                    </div>
+                        <form onSubmit={handleBootstrapSubmit}>
+                            <div className="form-grid">
+                                <label>
+                                    First Name
+                                    <input
+                                        type="text"
+                                        value={firstName}
+                                        onChange={(event) =>
+                                            setFirstName(event.target.value)}
+                                        autoComplete="given-name"
+                                        required
+                                    />
+                                </label>
 
-                    <button type="submit" disabled={loading}>
-                        {loading ? "Logging in..." : "Login"}
-                    </button>
-                </form>
+                                <label>
+                                    Last Name
+                                    <input
+                                        type="text"
+                                        value={lastName}
+                                        onChange={(event) =>
+                                            setLastName(event.target.value)}
+                                        autoComplete="family-name"
+                                        required
+                                    />
+                                </label>
 
-                {error && <p className="error-message">{error}</p>}
+                                <label>
+                                    Email
+                                    <input
+                                        type="email"
+                                        value={email}
+                                        onChange={(event) =>
+                                            setEmail(event.target.value)}
+                                        autoComplete="email"
+                                        required
+                                    />
+                                </label>
+
+                                <label>
+                                    Employment Start Date
+                                    <input
+                                        type="date"
+                                        value={employmentStartDate}
+                                        onChange={(event) =>
+                                            setEmploymentStartDate(
+                                                event.target.value)}
+                                        required
+                                    />
+                                </label>
+
+                                <label>
+                                    Username
+                                    <input
+                                        type="text"
+                                        value={bootstrapUsername}
+                                        onChange={(event) =>
+                                            setBootstrapUsername(
+                                                event.target.value)}
+                                        autoComplete="username"
+                                        required
+                                    />
+                                </label>
+
+                                <label>
+                                    Password
+                                    <input
+                                        type="password"
+                                        value={bootstrapPassword}
+                                        onChange={(event) =>
+                                            setBootstrapPassword(
+                                                event.target.value)}
+                                        autoComplete="new-password"
+                                        minLength={12}
+                                        required
+                                    />
+                                </label>
+
+                                <label>
+                                    Bootstrap Token
+                                    <input
+                                        type="password"
+                                        value={bootstrapToken}
+                                        onChange={(event) =>
+                                            setBootstrapToken(
+                                                event.target.value)}
+                                        autoComplete="off"
+                                        required
+                                    />
+                                </label>
+                            </div>
+
+                            <button
+                                type="submit"
+                                disabled={bootstrapLoading}
+                            >
+                                {bootstrapLoading
+                                    ? "Creating account..."
+                                    : "Create Accounting Account"}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setBootstrapMode(false)}
+                            >
+                                Back to login
+                            </button>
+                        </form>
+
+                        {bootstrapError && (
+                            <p className="error-message">{bootstrapError}</p>
+                        )}
+                    </>
+                ) : (
+                    <>
+                        <h2>Login</h2>
+                        <p>Sign in with your employee account to continue.</p>
+
+                        <form onSubmit={handleSubmit}>
+                            <div className="form-grid">
+                                <label>
+                                    Username
+                                    <input
+                                        type="text"
+                                        value={username}
+                                        onChange={(event) =>
+                                            setUsername(event.target.value)}
+                                        autoComplete="username"
+                                        required
+                                    />
+                                </label>
+
+                                <label>
+                                    Password
+                                    <input
+                                        type="password"
+                                        value={password}
+                                        onChange={(event) =>
+                                            setPassword(event.target.value)}
+                                        autoComplete="current-password"
+                                        required
+                                    />
+                                </label>
+                            </div>
+
+                            <button type="submit" disabled={loading}>
+                                {loading ? "Logging in..." : "Login"}
+                            </button>
+                            {canBootstrap && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setError("");
+                                        setBootstrapError("");
+                                        setBootstrapMode(true);
+                                    }}
+                                >
+                                    First-time setup
+                                </button>
+                            )}
+                        </form>
+
+                        {error && <p className="error-message">{error}</p>}
+                        {bootstrapStatusError && (
+                            <p className="error-message">
+                                {bootstrapStatusError}
+                            </p>
+                        )}
+                        {bootstrapSuccess && (
+                            <p className="success-message">
+                                {bootstrapSuccess}
+                            </p>
+                        )}
+                    </>
+                )}
             </section>
         </main>
     );

@@ -14,6 +14,8 @@ namespace UnitTests.Integration;
 
 public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 {
+    private readonly string _environment;
+    private readonly string? _bootstrapToken;
     private readonly string _databasePath =
         Path.Combine(
             Path.GetTempPath(),
@@ -23,7 +25,17 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         $"Data Source={_databasePath};Foreign Keys=True";
 
     public CustomWebApplicationFactory()
+        : this("Development", null)
     {
+    }
+
+    internal CustomWebApplicationFactory(
+        string environment = "Development",
+        string? bootstrapToken = null)
+    {
+        _environment = environment;
+        _bootstrapToken = bootstrapToken;
+
         var options = new DbContextOptionsBuilder<AbsenceResourcePlanningDbContext>()
             .UseSqlite(ConnectionString)
             .Options;
@@ -34,6 +46,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.UseEnvironment(_environment);
         builder.UseSetting(
             "ConnectionStrings:DefaultConnection",
             ConnectionString);
@@ -72,7 +85,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                     ["Jwt:Issuer"] = "AbsenceResourcePlanning",
 
                     ["Jwt:Audience"] =
-                        "AbsenceResourcePlanningClient"
+                        "AbsenceResourcePlanningClient",
+
+                    ["Bootstrap:Token"] = _bootstrapToken
                 });
         });
 

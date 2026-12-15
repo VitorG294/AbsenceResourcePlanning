@@ -58,6 +58,68 @@ test("dashboard loads successfully", async ({ page }) => {
     ).toBeVisible();
 });
 
+test("first-time setup creates the Accounting account with its token", async ({
+    page
+}) => {
+    let receivedToken: string | undefined;
+    let receivedBody: string | null = null;
+
+    await page.route("**/api/auth/bootstrap-status", route =>
+        route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ canBootstrap: true })
+        })
+    );
+
+    await page.route("**/api/auth/bootstrap-accounting", async route => {
+        receivedToken =
+            await route.request().headerValue("X-Bootstrap-Token") ?? undefined;
+        receivedBody = route.request().postData();
+
+        await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+                message: "Accounting account created successfully."
+            })
+        });
+    });
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "First-time setup" }).click();
+    await page.getByLabel("First Name").fill("Accounting");
+    await page.getByLabel("Last Name").fill("Administrator");
+    await page.getByLabel("Email").fill("accounting@example.com");
+    await page.getByLabel("Employment Start Date").fill("2026-01-01");
+    await page.getByLabel("Username").fill("accounting");
+    await page.getByLabel("Password").fill(
+        "AccountingBootstrapPassword2026!"
+    );
+    await page.getByLabel("Bootstrap Token").fill("bootstrap-test-token");
+    await page.getByRole("button", {
+        name: "Create Accounting Account"
+    }).click();
+
+    await expect(
+        page.getByText(
+            "Account created. Remove Bootstrap__Token from Railway Variables, then sign in."
+        )
+    ).toBeVisible();
+    await expect(
+        page.getByRole("button", { name: "First-time setup" })
+    ).toHaveCount(0);
+
+    expect(receivedToken).toBe("bootstrap-test-token");
+    expect(JSON.parse(receivedBody ?? "{}")).toMatchObject({
+        firstName: "Accounting",
+        lastName: "Administrator",
+        username: "accounting",
+        employmentStartDate: "2026-01-01",
+        isHourlyPaid: false
+    });
+});
+
 test("navigation opens the Employees page", async ({ page }) => {
     await login(page);
 

@@ -1,44 +1,30 @@
-# Azure deployment
+# Railway deployment
 
-The template provisions an Azure SQL Database free tier database, a Linux App Service F1 plan for the API, and a Free Azure Static Web App for the client. The SQL database pauses at the free monthly compute limit instead of allowing paid overages. Free-tier eligibility and service limits can change; confirm the cost summary in the Azure portal before deployment. Free hosting has no production SLA.
+The application is deployed as one Railway service with a PostgreSQL service. The API serves the built React client from the same origin. Railway provides HTTPS at the edge and assigns the API port through `PORT`; the container binds to that port.
 
-## Provision
+## Create the Railway project
 
-Create an Azure subscription and a resource group in West Europe, then run `infra/main.bicep` as a resource-group deployment. Azure CLI commands:
+1. Create a Railway project and add a PostgreSQL service.
+2. Add a service from this GitHub repository, using the repository root. Railway detects the root `Dockerfile` and builds both the client and API.
+3. Generate a public domain for the application service. The client calls the API on the same origin.
+4. Configure the application service variables:
 
-```powershell
-az login
-az account set --subscription <subscription-id>
-az group create --name <resource-group> --location westeurope
-$env:SQL_ADMIN_PASSWORD = Read-Host "SQL administrator password"
-$env:JWT_SIGNING_KEY = Read-Host "JWT signing key (32+ characters)"
-az deployment group create --resource-group <resource-group> --template-file infra/main.bicep --parameters appName=<unique-api-name> staticSiteName=<unique-static-site-name> sqlServerName=<unique-sql-name> sqlAdminLogin=<sql-login> sqlAdminPassword="$env:SQL_ADMIN_PASSWORD" jwtSigningKey="$env:JWT_SIGNING_KEY"
-```
+| Name | Value |
+| --- | --- |
+| `ConnectionStrings__DefaultConnection` | `Host=${{Postgres.PGHOST}};Port=${{Postgres.PGPORT}};Database=${{Postgres.PGDATABASE}};Username=${{Postgres.PGUSER}};Password=${{Postgres.PGPASSWORD}};SSL Mode=Prefer` |
+| `Jwt__Key` | A private random signing key of at least 32 bytes |
+| `Jwt__Issuer` | `AbsenceResourcePlanning` |
+| `Jwt__Audience` | `AbsenceResourcePlanningClient` |
 
-Choose unique lowercase names for the API app, static site, and SQL server. Use a strong SQL password without semicolons so it can safely be placed in the connection string. The SQL and JWT values are secure Bicep parameters and are not written to this repository.
+Use the exact PostgreSQL service name in place of `Postgres` if it differs. Keep credentials and signing keys in Railway variables; never commit them.
 
-The API App Service is restricted to HTTPS. Because App Service outbound IPs are only known after the app is created, apply `infra/sql-firewall-rules.bicep` after the main deployment using the `apiOutboundIpAddresses` output. This limits SQL access to the API app's outbound addresses instead of enabling access from all Azure services. The database uses the Azure SQL free limit's `AutoPause` behavior; the API will not be available while the database is paused at its monthly limit.
+5. Set the service health-check path to `/health`. Railway supplies `PORT`; do not hardcode a production port.
+6. Connect the GitHub repository to Railway and choose the deployment branch. Railway deploys on pushes to that branch; GitHub Actions CI runs separately and does not automatically gate Railway deployments.
 
-After the main deployment, retrieve the outbound IPs and apply the SQL firewall rules:
+The API applies EF Core migrations at startup. The database and application must be in the same Railway project/environment so the private PostgreSQL host resolves. The old SQL Server migrations were replaced with a PostgreSQL baseline because no Azure database had been deployed; there is no production data migration step.
 
-```powershell
-$deployment = az deployment group show --resource-group <resource-group> --name <deployment-name> | ConvertFrom-Json
-$apiIps = ConvertTo-Json -InputObject @($deployment.properties.outputs.apiOutboundIpAddresses.value) -Compress
-az deployment group create --resource-group <resource-group> --name api-sql-firewall --template-file infra/sql-firewall-rules.bicep --parameters sqlServerName=<sql-server-name> "apiOutboundIpAddresses=$apiIps"
-az webapp restart --resource-group <resource-group> --name <api-app-name>
-```
+## Local development and tests
 
-The API may fail its first startup while the SQL firewall is not yet configured; restart it after the firewall deployment.
+The API keeps SQLite for integration tests. Production and CI use PostgreSQL. Set `ConnectionStrings__DefaultConnection` to a PostgreSQL connection string and configure the JWT values before running the API directly. In development, the Vite client calls `http://localhost:5091`; in the Railway build it calls the API on the current origin.
 
-## Configure GitHub deployment
-
-After provisioning, add these repository settings:
-
-| Name | Type | Value |
-| --- | --- | --- |
-| `AZURE_API_URL` | Variable | The Bicep output `apiUrl` |
-| `AZURE_WEBAPP_NAME` | Variable | The Bicep output `apiName` |
-| `AZURE_WEBAPP_PUBLISH_PROFILE` | Secret | The API App Service publish profile |
-| `AZURE_STATIC_WEB_APPS_API_TOKEN` | Secret | The Static Web App deployment token |
-
-The `Deploy` workflow deploys the API and frontend on pushes to `master`; it can also be started manually. The API applies EF migrations during startup. Set these GitHub values only after the app and database exist. Do not commit publish profiles, passwords, JWT keys, or deployment tokens.
+Railway plans and service limits can change. Review the current pricing and resource limits before deploying.

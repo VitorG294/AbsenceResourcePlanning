@@ -24,7 +24,8 @@ type AuthSession = LoginResponse;
 const SESSION_STORAGE_KEY = "absence-resource-planning-session";
 
 const api = new Api<string>({
-    baseUrl: import.meta.env.VITE_API_URL || "http://localhost:5091",
+    baseUrl: import.meta.env.VITE_API_URL ||
+        (import.meta.env.DEV ? "http://localhost:5091" : window.location.origin),
     baseApiParams: {
         secure: true
     },

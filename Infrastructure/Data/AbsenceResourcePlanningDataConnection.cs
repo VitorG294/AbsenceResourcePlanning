@@ -33,20 +33,20 @@ public class AbsenceResourcePlanningDataConnection : DataConnection
         var mappingSchema = new MappingSchema();
         var builder = new FluentMappingBuilder(mappingSchema);
 
-        builder.Entity<Employee>().HasTableName("Employees").HasSchemaName("dbo").HasPrimaryKey(e => e.EmployeeId);
-        builder.Entity<EmployeeWorkSchedule>().HasTableName("EmployeeWorkSchedules").HasSchemaName("dbo").HasPrimaryKey(s => s.EmployeeWorkScheduleId);
-        builder.Entity<HolidayAccount>().HasTableName("HolidayAccounts").HasSchemaName("dbo").HasPrimaryKey(a => a.HolidayAccountId);
-        builder.Entity<HolidayAccountTransaction>().HasTableName("HolidayAccountTransactions").HasSchemaName("dbo").HasPrimaryKey(t => t.HolidayAccountTransactionId);
-        builder.Entity<HolidayRequest>().HasTableName("HolidayRequests").HasSchemaName("dbo").HasPrimaryKey(r => r.HolidayRequestId);
-        builder.Entity<HolidayRequestDay>().HasTableName("HolidayRequestDays").HasSchemaName("dbo").HasPrimaryKey(d => d.HolidayRequestDayId);
-        builder.Entity<NonWorkingDay>().HasTableName("NonWorkingDays").HasSchemaName("dbo").HasPrimaryKey(d => d.NonWorkingDayId);
-        builder.Entity<UserAccount>().HasTableName("UserAccounts").HasSchemaName("dbo").HasPrimaryKey(u => u.UserAccountId);
-        builder.Entity<SalaryHistory>().HasTableName("SalaryHistories").HasSchemaName("dbo").HasPrimaryKey(s => s.SalaryHistoryId);
-        builder.Entity<HolidayRuleParameter>().HasTableName("HolidayRuleParameters").HasSchemaName("dbo").HasPrimaryKey(p => p.HolidayRuleParameterId);
-        builder.Entity<HolidayRulePreset>().HasTableName("HolidayRulePresets").HasSchemaName("dbo").HasPrimaryKey(p => p.HolidayRulePresetId);
-        builder.Entity<HolidayTransferAgreement>().HasTableName("HolidayTransferAgreements").HasSchemaName("dbo").HasPrimaryKey(a => a.HolidayTransferAgreementId);
-        builder.Entity<HolidayObstacle>().HasTableName("HolidayObstacles").HasSchemaName("dbo").HasPrimaryKey(o => o.HolidayObstacleId);
-        builder.Entity<HolidayPayout>().HasTableName("HolidayPayouts").HasSchemaName("dbo").HasPrimaryKey(p => p.HolidayPayoutId);
+        builder.Entity<Employee>().HasTableName("Employees").HasPrimaryKey(e => e.EmployeeId);
+        builder.Entity<EmployeeWorkSchedule>().HasTableName("EmployeeWorkSchedules").HasPrimaryKey(s => s.EmployeeWorkScheduleId);
+        builder.Entity<HolidayAccount>().HasTableName("HolidayAccounts").HasPrimaryKey(a => a.HolidayAccountId);
+        builder.Entity<HolidayAccountTransaction>().HasTableName("HolidayAccountTransactions").HasPrimaryKey(t => t.HolidayAccountTransactionId);
+        builder.Entity<HolidayRequest>().HasTableName("HolidayRequests").HasPrimaryKey(r => r.HolidayRequestId);
+        builder.Entity<HolidayRequestDay>().HasTableName("HolidayRequestDays").HasPrimaryKey(d => d.HolidayRequestDayId);
+        builder.Entity<NonWorkingDay>().HasTableName("NonWorkingDays").HasPrimaryKey(d => d.NonWorkingDayId);
+        builder.Entity<UserAccount>().HasTableName("UserAccounts").HasPrimaryKey(u => u.UserAccountId);
+        builder.Entity<SalaryHistory>().HasTableName("SalaryHistories").HasPrimaryKey(s => s.SalaryHistoryId);
+        builder.Entity<HolidayRuleParameter>().HasTableName("HolidayRuleParameters").HasPrimaryKey(p => p.HolidayRuleParameterId);
+        builder.Entity<HolidayRulePreset>().HasTableName("HolidayRulePresets").HasPrimaryKey(p => p.HolidayRulePresetId);
+        builder.Entity<HolidayTransferAgreement>().HasTableName("HolidayTransferAgreements").HasPrimaryKey(a => a.HolidayTransferAgreementId);
+        builder.Entity<HolidayObstacle>().HasTableName("HolidayObstacles").HasPrimaryKey(o => o.HolidayObstacleId);
+        builder.Entity<HolidayPayout>().HasTableName("HolidayPayouts").HasPrimaryKey(p => p.HolidayPayoutId);
 
         builder.Build();
         return mappingSchema;

@@ -8,13 +8,15 @@
 
     <ItemGroup>
       <PackageReference Include="linq2db" Version="6.6.0" />
+      <PackageReference Include="linq2db.PostgreSQL" Version="6.6.0" />
       <PackageReference Include="linq2db.SQLite" Version="6.6.0" />
-      <PackageReference Include="linq2db.SqlServer" Version="6.6.0" />
       <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
         <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         <PrivateAssets>all</PrivateAssets>
       </PackageReference>
-      <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
+      <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0">
+        <PrivateAssets>all</PrivateAssets>
+      </PackageReference>
     </ItemGroup>
 
 </Project>

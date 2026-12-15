@@ -5,12 +5,25 @@ using Infrastructure.Data;
 using Infrastructure.Entities;
 using LinqToDB;
 using LinqToDB.Data;
+using LinqToDB.DataProvider.PostgreSQL;
 using LinqToDB.DataProvider.SQLite;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var portValue = builder.Configuration["PORT"];
+if (!string.IsNullOrWhiteSpace(portValue))
+{
+    if (!int.TryParse(portValue, out var port) || port is < 1 or > 65535)
+    {
+        throw new InvalidOperationException(
+            "PORT must be a valid TCP port.");
+    }
+
+    builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+}
 
 var connectionString =
     builder.Configuration.GetConnectionString("DefaultConnection")
@@ -41,7 +54,7 @@ var signingKey = new SymmetricSecurityKey(
     KeyId = "AbsenceResourcePlanning"
 };
 
-// Keep EF Core temporarily for the existing integration-test setup.
+// Keep SQLite support for integration tests.
 builder.Services.AddDbContext<AbsenceResourcePlanningDbContext>(options =>
 {
     if (connectionString.StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase))
@@ -50,7 +63,7 @@ builder.Services.AddDbContext<AbsenceResourcePlanningDbContext>(options =>
     }
     else
     {
-        options.UseSqlServer(connectionString);
+        options.UseNpgsql(connectionString);
     }
 });
 
@@ -58,7 +71,7 @@ builder.Services.AddDbContext<AbsenceResourcePlanningDbContext>(options =>
 var mappingSchema =
     AbsenceResourcePlanningDataConnection.CreateMappingSchema();
 
-// Configure Linq2db SQL Server connection.
+// Configure Linq2db for the active database provider.
 var dataOptions = new DataOptions()
     .UseMappingSchema(mappingSchema);
 
@@ -66,7 +79,7 @@ dataOptions = connectionString.StartsWith(
         "Data Source=",
         StringComparison.OrdinalIgnoreCase)
     ? dataOptions.UseSQLite(connectionString)
-    : dataOptions.UseSqlServer(connectionString);
+    : dataOptions.UsePostgreSQL(connectionString);
 
 // Register a Linq2db connection for each request.
 builder.Services.AddScoped<AbsenceResourcePlanningDataConnection>(
@@ -142,13 +155,13 @@ using (var scope = app.Services.CreateScope())
     var dbContext = scope.ServiceProvider
         .GetRequiredService<AbsenceResourcePlanningDbContext>();
 
-    if (dbContext.Database.IsSqlServer())
+    if (dbContext.Database.IsSqlite())
     {
-        dbContext.Database.Migrate();
+        dbContext.Database.EnsureCreated();
     }
     else
     {
-        dbContext.Database.EnsureCreated();
+        dbContext.Database.Migrate();
     }
 
     if (!dbContext.HolidayRulePresets.Any())
@@ -292,9 +305,13 @@ using (var scope = app.Services.CreateScope())
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.UseHttpsRedirection();
 }
-
-app.UseHttpsRedirection();
+else
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
 
 // Enable CORS.
 app.UseCors("AllowReactApp");
@@ -319,6 +336,40 @@ app.MapGet("/database-test", (
         });
     })
     .WithName("DatabaseTest");
+
+app.MapGet("/health", () => Results.Ok(new { Status = "ok" }))
+    .WithName("Health");
+
+if (!app.Environment.IsDevelopment())
+{
+    app.MapFallback(async context =>
+    {
+        if ((!HttpMethods.IsGet(context.Request.Method)
+                && !HttpMethods.IsHead(context.Request.Method))
+            || context.Request.Path.StartsWithSegments("/api")
+            || context.Request.Path.StartsWithSegments("/database-test")
+            || context.Request.Path.StartsWithSegments("/health")
+            || context.Request.Path.StartsWithSegments("/openapi")
+            || Path.HasExtension(context.Request.Path.Value ?? string.Empty))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        var webRootPath = app.Environment.WebRootPath
+            ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
+        var indexPath = Path.Combine(webRootPath, "index.html");
+
+        if (!File.Exists(indexPath))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        context.Response.ContentType = "text/html; charset=utf-8";
+        await context.Response.SendFileAsync(indexPath);
+    });
+}
 
 app.Run();
 

@@ -11,11 +11,11 @@ public sealed class AbsenceResourcePlanningDesignTimeDbContextFactory
         var connectionString =
             Environment.GetEnvironmentVariable(
                 "ConnectionStrings__DefaultConnection")
-            ?? "Server=(localdb)\\MSSQLLocalDB;Database=AbsenceResourcePlanning";
+            ?? "Host=localhost;Database=AbsenceResourcePlanning;Username=postgres;Password=postgres";
 
         var options = new DbContextOptionsBuilder<
                 AbsenceResourcePlanningDbContext>()
-            .UseSqlServer(connectionString)
+            .UseNpgsql(connectionString)
             .Options;
 
         return new AbsenceResourcePlanningDbContext(options);

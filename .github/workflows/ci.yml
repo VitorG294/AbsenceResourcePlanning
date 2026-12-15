@@ -15,16 +15,22 @@ jobs:
     runs-on: ubuntu-latest
 
     services:
-      sqlserver:
-        image: mcr.microsoft.com/mssql/server:2022-latest
+      postgres:
+        image: postgres:16
         env:
-          ACCEPT_EULA: Y
-          MSSQL_SA_PASSWORD: GitHubActions!2026Strong
+          POSTGRES_DB: AbsenceResourcePlanningTests
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: GitHubActions!2026Strong
         ports:
-          - 1433:1433
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d AbsenceResourcePlanningTests"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
 
     env:
-      ConnectionStrings__DefaultConnection: "Server=localhost,1433;Database=AbsenceResourcePlanningTests;User Id=sa;Password=GitHubActions!2026Strong;Encrypt=False;TrustServerCertificate=True;"
+      ConnectionStrings__DefaultConnection: "Host=localhost;Port=5432;Database=AbsenceResourcePlanningTests;Username=postgres;Password=GitHubActions!2026Strong;SSL Mode=Disable"
       Jwt__Key: "github-actions-test-signing-key-at-least-32-characters-long"
       Jwt__Issuer: "AbsenceResourcePlanning"
       Jwt__Audience: "AbsenceResourcePlanningClient"
@@ -60,7 +66,7 @@ jobs:
             if dotnet ef database update \
               --project Infrastructure \
               --startup-project Api \
-              --connection "Server=localhost,1433;Database=AbsenceResourcePlanningTests;User Id=sa;Password=GitHubActions!2026Strong;Encrypt=False;TrustServerCertificate=True;"; then
+              --connection "Host=localhost;Port=5432;Database=AbsenceResourcePlanningTests;Username=postgres;Password=GitHubActions!2026Strong;SSL Mode=Disable"; then
               break
             fi
 
@@ -69,7 +75,7 @@ jobs:
               exit 1
             fi
 
-            echo "Waiting for SQL Server..."
+            echo "Waiting for PostgreSQL..."
             sleep 5
           done
 
@@ -88,7 +94,10 @@ jobs:
         working-directory: Client
         run: bun run lint
 
-      - name: Apply database migrations
+      - name: Build Railway container image
+        run: docker build --tag absence-resource-planning .
+
+      - name: Apply PostgreSQL migrations
         run: |
           for attempt in {1..30}; do
             if dotnet ef database update --project Infrastructure --startup-project Api; then
@@ -100,7 +109,7 @@ jobs:
               exit 1
             fi
 
-            echo "Waiting for SQL Server..."
+            echo "Waiting for PostgreSQL..."
             sleep 5
           done
 

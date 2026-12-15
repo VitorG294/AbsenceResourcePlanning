@@ -6,7 +6,8 @@ public enum HolidayTransactionType
     HolidayTaken,
     Expiry,
     Transfer,
-    Adjustment
+    Adjustment,
+    Payout
 }
 
 public class HolidayAccountTransaction

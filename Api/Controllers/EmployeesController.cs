@@ -14,11 +14,16 @@ namespace Api.Controllers;
 public class EmployeesController : ControllerBase
 {
     private readonly AbsenceResourcePlanningDataConnection _db;
+    private readonly Microsoft.AspNetCore.Identity.PasswordHasher<UserAccount>
+        _passwordHasher;
 
     public EmployeesController(
-        AbsenceResourcePlanningDataConnection db)
+        AbsenceResourcePlanningDataConnection db,
+        Microsoft.AspNetCore.Identity.PasswordHasher<UserAccount>
+            passwordHasher)
     {
         _db = db;
+        _passwordHasher = passwordHasher;
     }
 
     // GET: api/employees
@@ -34,7 +39,8 @@ public class EmployeesController : ControllerBase
                 Email = e.Email,
                 EmploymentStartDate = e.EmploymentStartDate,
                 EmploymentEndDate = e.EmploymentEndDate,
-                IsHourlyPaid = e.IsHourlyPaid
+                IsHourlyPaid = e.IsHourlyPaid,
+                EmploymentEndReason = e.EmploymentEndReason
             })
             .ToList();
 
@@ -55,7 +61,8 @@ public class EmployeesController : ControllerBase
                 Email = e.Email,
                 EmploymentStartDate = e.EmploymentStartDate,
                 EmploymentEndDate = e.EmploymentEndDate,
-                IsHourlyPaid = e.IsHourlyPaid
+                IsHourlyPaid = e.IsHourlyPaid,
+                EmploymentEndReason = e.EmploymentEndReason
             })
             .FirstOrDefault();
 
@@ -72,6 +79,37 @@ public class EmployeesController : ControllerBase
     public async Task<ActionResult<EmployeeResponse>> CreateEmployee(
         CreateEmployeeRequest request)
     {
+        var username = request.Username.Trim();
+        var hasUsername = !string.IsNullOrEmpty(username);
+        var hasPassword = !string.IsNullOrEmpty(request.Password);
+
+        if (hasUsername != hasPassword)
+        {
+            return BadRequest(
+                "Both a username and password are required to create an employee login.");
+        }
+
+        if (hasUsername && username.Length > 450)
+        {
+            return BadRequest("Username is too long.");
+        }
+
+        if (hasUsername && _db.UserAccounts.Any(
+                account => account.Username == username))
+        {
+            return Conflict(new
+            {
+                Message = "A user account with this username already exists."
+            });
+        }
+
+        if (request.EmploymentEndDate.HasValue &&
+            request.EmploymentEndDate.Value < request.EmploymentStartDate)
+        {
+            return BadRequest(
+                "Employment end date cannot be before the start date.");
+        }
+
         var emailAlreadyExists = _db.Employees
             .Any(e => e.Email == request.Email);
 
@@ -91,10 +129,30 @@ public class EmployeesController : ControllerBase
             Email = request.Email,
             EmploymentStartDate = request.EmploymentStartDate,
             EmploymentEndDate = request.EmploymentEndDate,
-            IsHourlyPaid = request.IsHourlyPaid
+            IsHourlyPaid = request.IsHourlyPaid,
+            EmploymentEndReason = request.EmploymentEndReason
         };
 
+        using var transaction = _db.BeginTransaction();
+
         await _db.InsertAsync(employee);
+
+        if (hasUsername)
+        {
+            var userAccount = new UserAccount
+            {
+                EmployeeId = employee.EmployeeId,
+                Username = username,
+                Role = "Employee"
+            };
+            userAccount.PasswordHash = _passwordHasher.HashPassword(
+                userAccount,
+                request.Password);
+
+            await _db.InsertAsync(userAccount);
+        }
+
+        transaction.Commit();
 
         var response = new EmployeeResponse
         {
@@ -104,7 +162,8 @@ public class EmployeesController : ControllerBase
             Email = employee.Email,
             EmploymentStartDate = employee.EmploymentStartDate,
             EmploymentEndDate = employee.EmploymentEndDate,
-            IsHourlyPaid = employee.IsHourlyPaid
+            IsHourlyPaid = employee.IsHourlyPaid,
+            EmploymentEndReason = employee.EmploymentEndReason
         };
 
         return CreatedAtAction(

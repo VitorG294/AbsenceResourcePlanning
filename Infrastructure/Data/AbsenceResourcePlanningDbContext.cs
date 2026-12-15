@@ -35,6 +35,24 @@ public class AbsenceResourcePlanningDbContext : DbContext
     public DbSet<UserAccount> UserAccounts =>
         Set<UserAccount>();
 
+    public DbSet<SalaryHistory> SalaryHistories =>
+        Set<SalaryHistory>();
+
+    public DbSet<HolidayRuleParameter> HolidayRuleParameters =>
+        Set<HolidayRuleParameter>();
+
+    public DbSet<HolidayRulePreset> HolidayRulePresets =>
+        Set<HolidayRulePreset>();
+
+    public DbSet<HolidayTransferAgreement> HolidayTransferAgreements =>
+        Set<HolidayTransferAgreement>();
+
+    public DbSet<HolidayObstacle> HolidayObstacles =>
+        Set<HolidayObstacle>();
+
+    public DbSet<HolidayPayout> HolidayPayouts =>
+        Set<HolidayPayout>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -70,6 +88,15 @@ public class AbsenceResourcePlanningDbContext : DbContext
         modelBuilder.Entity<HolidayAccount>()
             .HasKey(a => a.HolidayAccountId);
 
+        modelBuilder.Entity<HolidayAccount>()
+            .HasIndex(a => new
+            {
+                a.EmployeeId,
+                a.AccountType,
+                a.EarningPeriodStart
+            })
+            .IsUnique();
+
         modelBuilder.Entity<HolidayAccountTransaction>()
             .HasKey(t => t.HolidayAccountTransactionId);
 
@@ -84,6 +111,88 @@ public class AbsenceResourcePlanningDbContext : DbContext
 
         modelBuilder.Entity<UserAccount>()
             .HasKey(u => u.UserAccountId);
+
+        modelBuilder.Entity<SalaryHistory>()
+            .HasKey(s => s.SalaryHistoryId);
+
+        modelBuilder.Entity<HolidayRuleParameter>()
+            .HasKey(p => p.HolidayRuleParameterId);
+
+        modelBuilder.Entity<HolidayRulePreset>()
+            .HasKey(p => p.HolidayRulePresetId);
+
+        modelBuilder.Entity<HolidayTransferAgreement>()
+            .HasKey(a => a.HolidayTransferAgreementId);
+
+        modelBuilder.Entity<HolidayObstacle>()
+            .HasKey(o => o.HolidayObstacleId);
+
+        modelBuilder.Entity<HolidayPayout>()
+            .HasKey(p => p.HolidayPayoutId);
+
+        modelBuilder.Entity<SalaryHistory>()
+            .Property(s => s.MonthlySalary)
+            .HasPrecision(18, 2);
+
+        modelBuilder.Entity<SalaryHistory>()
+            .Property(s => s.HolidayQualifyingSalary)
+            .HasPrecision(18, 2);
+
+        modelBuilder.Entity<HolidayAccount>()
+            .Property(a => a.EarnedInCurrentPeriod)
+            .HasPrecision(10, 2);
+
+        modelBuilder.Entity<HolidayAccount>()
+            .Property(a => a.TakenInCurrentPeriod)
+            .HasPrecision(10, 2);
+
+        modelBuilder.Entity<HolidayAccount>()
+            .Property(a => a.TransferredIn)
+            .HasPrecision(10, 2);
+
+        modelBuilder.Entity<HolidayAccount>()
+            .Property(a => a.TransferredInUsed)
+            .HasPrecision(10, 2);
+
+        modelBuilder.Entity<HolidayAccount>()
+            .Property(a => a.LiabilityDkk)
+            .HasPrecision(18, 2);
+
+        modelBuilder.Entity<HolidayRuleParameter>()
+            .Property(p => p.DecimalValue)
+            .HasPrecision(18, 6);
+
+        modelBuilder.Entity<HolidayTransferAgreement>()
+            .Property(a => a.TransferredAmount)
+            .HasPrecision(10, 2);
+
+        modelBuilder.Entity<HolidayTransferAgreement>()
+            .Property(a => a.UsedAmount)
+            .HasPrecision(10, 2);
+
+        modelBuilder.Entity<HolidayTransferAgreement>()
+            .Property(a => a.SettledAmount)
+            .HasPrecision(10, 2);
+
+        modelBuilder.Entity<HolidayObstacle>()
+            .Property(o => o.ReplacementDaysPreserved)
+            .HasPrecision(10, 2);
+
+        modelBuilder.Entity<HolidayObstacle>()
+            .Property(o => o.ReplacementHoursPreserved)
+            .HasPrecision(10, 2);
+
+        modelBuilder.Entity<HolidayPayout>()
+            .Property(p => p.BalanceAtTrigger)
+            .HasPrecision(10, 2);
+
+        modelBuilder.Entity<HolidayPayout>()
+            .Property(p => p.AmountDkk)
+            .HasPrecision(18, 2);
+
+        modelBuilder.Entity<HolidayPayout>()
+            .Property(p => p.PercentageUsed)
+            .HasPrecision(10, 4);
 
         // Configure unique employee email addresses.
         modelBuilder.Entity<Employee>()
@@ -130,6 +239,12 @@ public class AbsenceResourcePlanningDbContext : DbContext
             .HasOne<HolidayRequest>()
             .WithMany()
             .HasForeignKey(d => d.HolidayRequestId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<HolidayRequestDay>()
+            .HasOne<HolidayAccount>()
+            .WithMany()
+            .HasForeignKey(d => d.HolidayAccountId)
             .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<UserAccount>()

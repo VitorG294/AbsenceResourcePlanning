@@ -60,6 +60,12 @@ public class HolidayAccountsController : ControllerBase
     public async Task<ActionResult<HolidayAccount>> CreateHolidayAccount(
         CreateHolidayAccountRequest request)
     {
+        if (request.Balance < 0)
+        {
+            return BadRequest(
+                "The initial holiday balance cannot be negative.");
+        }
+
         if (request.EarningPeriodStart > request.EarningPeriodEnd ||
             request.UsagePeriodStart > request.UsagePeriodEnd)
         {
@@ -78,12 +84,13 @@ public class HolidayAccountsController : ControllerBase
         var accountExists = _db.HolidayAccounts
             .Any(a =>
                 a.EmployeeId == request.EmployeeId &&
-                a.AccountType == request.AccountType);
+                a.AccountType == request.AccountType &&
+                a.EarningPeriodStart == request.EarningPeriodStart);
 
         if (accountExists)
         {
             return Conflict(
-                "The employee already has an account of this type.");
+                "The employee already has an account for this earning period.");
         }
 
         var account = new HolidayAccount
